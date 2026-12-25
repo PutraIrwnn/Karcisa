@@ -47,7 +47,7 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
    *(Jangan sertakan `tiketsync.local.php` ke dalam arsip `.zip` pengumpulan BOC.)*
 5. Buka aplikasi di browser: `/` (katalog), `/xray` (monitor EAI), `/auth/login` (staf).
 
-> **Catatan teknis `tiketsync_config()`:** Di `application/config/tiketsync.php`, nilai secret simulasi default tersedia untuk BOC tanpa konfigurasi tambahan. Beberapa pemanggilan internal menggunakan `$default = ''` sebagai argumen kedua, sehingga untuk deployment VPS wajib menetapkan keempat secret (`APP_QR_SECRET`, `INTERNAL_EAI_SECRET`, `SYNCPAY_WEBHOOK_SECRET`, `ORDER_ACCESS_SECRET`) melalui environment variable PHP-FPM atau `tiketsync.local.php`.
+> **Catatan `tiketsync.local.php`:** Gunakan file opsional `application/config/tiketsync.local.php` untuk menyesuaikan konfigurasi lokal (misalnya `DB_PASSWORD` bila MySQL lokal memakai password non-kosong seperti `root` di FlyEnv) atau menimpa secret secara lokal. Untuk deployment produksi VPS, selalu atur keempat secret (`APP_QR_SECRET`, `INTERNAL_EAI_SECRET`, `SYNCPAY_WEBHOOK_SECRET`, `ORDER_ACCESS_SECRET`) dengan nilai acak unik melalui environment variable pool PHP-FPM; paket `localhost` BOC menggunakan nilai simulasi bawaan dari `application/config/tiketsync.php` saat tidak ada override.
 
 ## Deployment VPS Live Expo (`PHP 8.3.6` + `MariaDB 10.11.14` + `Nginx` + `cloudflared`)
 
@@ -70,7 +70,7 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
    php -r "require 'application/libraries/tiketsync/PureSvgQr.php'; echo PureSvgQr::render('https://DOMAIN-VPS-ANDA/', 520, 4);"
    ```
 
-Rute internal yang dikunci Nginx khusus `127.0.0.1`: `/api/internal/`, `/syncpay/api/v1/`, `/gate/api/v1/issue`, `/gate/api/v1/orders/`, `/gate/api/v1/summary`, `/gate/api/v1/tickets`, `/gate/api/v1/outbox`, dan `/gate/api/v1/tickets/{id}/void`. Endpoint `/api/webhooks/syncpay` tetap dilindungi HMAC-SHA256, dan `/gate/api/v1/checkin` dilindungi sesi staf `GATE`/`ADMIN` + CSRF.
+Rute internal yang diblokir (`403`) sepenuhnya pada server publik `:80` (dengan `set_real_ip_from` + `CF-Connecting-IP` dan `deny all;`, plus penolakan `404` untuk `/index.php/*`) dan hanya dapat diakses lewat server loopback lokal `127.0.0.1:8088`: `/api/internal/`, `/syncpay/api/v1/`, `/gate/api/v1/issue`, `/gate/api/v1/orders/`, `/gate/api/v1/summary`, `/gate/api/v1/tickets`, `/gate/api/v1/outbox`, dan `/gate/api/v1/tickets/{id}/void`. Endpoint `/api/webhooks/syncpay` tetap dilindungi HMAC-SHA256, dan `/gate/api/v1/checkin` dilindungi sesi staf `GATE`/`ADMIN` + CSRF.
 
 ## Pengujian & Hasil Verifikasi
 
