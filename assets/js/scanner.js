@@ -1,0 +1,404 @@
+/*
+ * TiketSync Gate Scanner client logic.
+ * Uses bundled offline html5-qrcode.min.js with facingMode="environment",
+ * Web Audio API tones (pleasant chord for VALID, low double-buzz for rejected),
+ * 2-second duplicate debounce, giant accessible verdict banner, and persistent
+ * manual/USB barcode input fallback.
+ */
+(function () {
+	'use strict';
+
+	var form = document.getElementById('scan-form');
+	if (!form) {
+		return;
+	}
+
+	var eventSelect = document.getElementById('event_ref');
+	var tokenInput = document.getElementById('qr_token');
+	var submitBtn = document.getElementById('scan-submit-btn');
+	var verdictBox = document.getElementById('scan-verdict');
+	var verdictTitle = document.getElementById('scan-verdict-title');
+	var verdictMsg = document.getElementById('scan-verdict-msg');
+	var verdictDetail = document.getElementById('scan-verdict-detail');
+	var auditBody = document.getElementById('scan-audit-body');
+	var auditEmpty = document.getElementById('scan-audit-empty');
+	var startCamBtn = document.getElementById('btn-camera-start');
+	var stopCamBtn = document.getElementById('btn-camera-stop');
+	var soundToggleBtn = document.getElementById('btn-sound-toggle');
+	var readerEl = document.getElementById('qr-reader');
+	var camStatusEl = document.getElementById('camera-status');
+
+	var actionUrl = form.getAttribute('action') || '/gate/api/v1/checkin';
+	var csrfInput = form.querySelector('input[name="tiketsync_csrf"]');
+	var csrfName = csrfInput ? csrfInput.getAttribute('name') : '';
+	var csrfVal = csrfInput ? csrfInput.value : '';
+
+	var scanner = null;
+	var cameraRunning = false;
+	var busy = false;
+	var soundEnabled = true;
+	var audioCtx = null;
+	var lastDecodedText = '';
+	var lastDecodedAt = 0;
+	var DEBOUNCE_MS = 2000;
+
+	var icons = window.TiketSyncIcons || { svg: function () { return ''; } };
+
+	function getAudioContext() {
+		if (!soundEnabled) {
+			return null;
+		}
+		var Ctx = window.AudioContext || window.webkitAudioContext;
+		if (!Ctx) {
+			return null;
+		}
+		if (!audioCtx) {
+			audioCtx = new Ctx();
+		}
+		if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+			audioCtx.resume().catch(function () {});
+		}
+		return audioCtx;
+	}
+
+	function playTone(isValid) {
+		var ctx = getAudioContext();
+		if (!ctx) {
+			return;
+		}
+		var now = ctx.currentTime;
+		if (isValid) {
+			// Pleasant ascending triad (C5 - E5 - G5)
+			[523.25, 659.25, 783.99].forEach(function (freq, idx) {
+				var osc = ctx.createOscillator();
+				var gain = ctx.createGain();
+				osc.type = 'triangle';
+				osc.frequency.setValueAtTime(freq, now + idx * 0.06);
+				gain.gain.setValueAtTime(0.001, now + idx * 0.06);
+				gain.gain.exponentialRampToValueAtTime(0.14, now + idx * 0.06 + 0.02);
+				gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.06 + 0.24);
+				osc.connect(gain);
+				gain.connect(ctx.destination);
+				osc.start(now + idx * 0.06);
+				osc.stop(now + idx * 0.06 + 0.26);
+			});
+		} else {
+			// Low double-buzz for DUPLICATE / INVALID / WRONG_EVENT / VOIDED
+			[0, 0.16].forEach(function (offset) {
+				var osc = ctx.createOscillator();
+				var gain = ctx.createGain();
+				osc.type = 'sawtooth';
+				osc.frequency.setValueAtTime(165, now + offset);
+				gain.gain.setValueAtTime(0.001, now + offset);
+				gain.gain.exponentialRampToValueAtTime(0.12, now + offset + 0.015);
+				gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+				osc.connect(gain);
+				gain.connect(ctx.destination);
+				osc.start(now + offset);
+				osc.stop(now + offset + 0.13);
+			});
+		}
+	}
+
+	function setVerdict(kind, title, message, details) {
+		if (!verdictBox || !verdictTitle || !verdictMsg || !verdictDetail) {
+			return;
+		}
+		verdictBox.className = 'mc-verdict';
+		if (kind === 'valid') {
+			verdictBox.classList.add('is-valid');
+		} else if (kind === 'rejected') {
+			verdictBox.classList.add('is-rejected');
+		}
+
+		var iconName = kind === 'valid' ? 'check' : (kind === 'rejected' ? 'x-circle' : 'qr');
+		verdictTitle.innerHTML = icons.svg(iconName, 24) + ' ';
+		var titleSpan = document.createElement('span');
+		titleSpan.textContent = title;
+		verdictTitle.appendChild(titleSpan);
+
+		verdictMsg.textContent = message;
+		verdictDetail.textContent = '';
+
+		if (Array.isArray(details)) {
+			details.forEach(function (text) {
+				if (!text) {
+					return;
+				}
+				var span = document.createElement('span');
+				span.textContent = text;
+				verdictDetail.appendChild(span);
+			});
+		}
+	}
+
+	function verdictLabel(code) {
+		var map = {
+			VALID: 'VALID',
+			DUPLICATE: 'DUPLIKAT',
+			INVALID_SIGNATURE: 'TANDA TANGAN TIDAK VALID',
+			WRONG_EVENT: 'SALAH ACARA',
+			VOIDED: 'TIKET DIBATALKAN',
+			NOT_FOUND: 'TIDAK DITEMUKAN'
+		};
+		return map[code] || String(code || 'DITOLAK');
+	}
+
+	function appendAuditRow(data, eventRefSelected) {
+		if (!auditBody) {
+			return;
+		}
+		if (auditEmpty) {
+			auditEmpty.hidden = true;
+		}
+		var tr = document.createElement('tr');
+		var now = new Date();
+		var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+		var timeStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate())
+			+ ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+
+		var tdTime = document.createElement('td');
+		tdTime.className = 'mc-cell-mono';
+		tdTime.textContent = timeStr;
+
+		var tdTicket = document.createElement('td');
+		tdTicket.className = 'mc-cell-mono';
+		var pid = data.ticket && data.ticket.ticket_public_id ? String(data.ticket.ticket_public_id) : '-';
+		tdTicket.textContent = pid.length > 12 ? pid.slice(0, 12) + '...' : pid;
+		if (pid !== '-') {
+			tdTicket.title = pid;
+		}
+
+		var tdEvent = document.createElement('td');
+		tdEvent.textContent = eventRefSelected || '-';
+
+		var tdVerdict = document.createElement('td');
+		var badge = document.createElement('span');
+		badge.className = 'status-label ' + (data.verdict === 'VALID' ? 'status-valid' : 'status-invalid');
+		badge.textContent = String(data.verdict || 'ERROR');
+		tdVerdict.appendChild(badge);
+
+		var tdMsg = document.createElement('td');
+		tdMsg.className = 'mc-cell-wrap';
+		tdMsg.textContent = String(data.message || '-');
+
+		tr.appendChild(tdTime);
+		tr.appendChild(tdTicket);
+		tr.appendChild(tdEvent);
+		tr.appendChild(tdVerdict);
+		tr.appendChild(tdMsg);
+
+		if (auditBody.firstChild) {
+			auditBody.insertBefore(tr, auditBody.firstChild);
+		} else {
+			auditBody.appendChild(tr);
+		}
+		while (auditBody.children.length > 25) {
+			auditBody.removeChild(auditBody.lastChild);
+		}
+	}
+
+	function submitToken(rawToken, source) {
+		var cleanToken = String(rawToken || '').trim();
+		var selectedEvent = eventSelect ? String(eventSelect.value || '').trim() : '';
+
+		if (!cleanToken) {
+			setVerdict('rejected', 'INPUT KOSONG', 'Masukkan atau pindai kode QR terlebih dahulu.', []);
+			return;
+		}
+		if (!selectedEvent) {
+			setVerdict('rejected', 'ACARA BELUM DIPILIH', 'Pilih acara aktif sebelum memverifikasi tiket.', []);
+			return;
+		}
+		if (busy) {
+			return;
+		}
+
+		busy = true;
+		if (submitBtn) {
+			submitBtn.disabled = true;
+		}
+		setVerdict('idle', 'MEMERIKSA TIKET', 'Memverifikasi tanda tangan HMAC dan status check-in.', []);
+
+		var payload = {
+			qr_token: cleanToken,
+			event_ref: selectedEvent
+		};
+		if (csrfName && csrfVal) {
+			payload[csrfName] = csrfVal;
+		}
+
+		fetch(actionUrl, {
+			method: 'POST',
+			credentials: 'same-origin',
+			headers: {
+				'Accept': 'application/json',
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(payload)
+		})
+			.then(function (resp) {
+				return resp.text().then(function (text) {
+					var json = null;
+					try {
+						json = JSON.parse(text);
+					} catch (e) {
+						json = null;
+					}
+					return { status: resp.status, json: json };
+				});
+			})
+			.then(function (res) {
+				if (!res.json || typeof res.json.verdict === 'undefined') {
+					playTone(false);
+					setVerdict('rejected', 'KESALAHAN SISTEM', 'Respons layanan gate tidak dapat dibaca (HTTP ' + res.status + ').', []);
+					return;
+				}
+				var data = res.json;
+				var isValid = data.verdict === 'VALID' && data.ok === true;
+				var details = [];
+				if (data.ticket) {
+					if (data.ticket.holder_name) {
+						details.push('Pemegang: ' + data.ticket.holder_name);
+					}
+					if (data.ticket.tier_name_snapshot) {
+						details.push('Kategori: ' + data.ticket.tier_name_snapshot);
+					}
+					if (data.ticket.order_code) {
+						details.push('Pesanan: ' + data.ticket.order_code);
+					}
+					if (data.verdict === 'DUPLICATE' && data.ticket.checked_in_at) {
+						details.push('Check-in pertama: ' + data.ticket.checked_in_at);
+					}
+				}
+				playTone(isValid);
+				setVerdict(
+					isValid ? 'valid' : 'rejected',
+					verdictLabel(data.verdict),
+					String(data.message || ''),
+					details
+				);
+				appendAuditRow(data, selectedEvent);
+			})
+			.catch(function () {
+				playTone(false);
+				setVerdict('rejected', 'KONEKSI TERPUTUS', 'Tidak dapat menghubungi layanan check-in. Periksa jaringan lalu coba lagi.', []);
+			})
+			.finally(function () {
+				busy = false;
+				if (submitBtn) {
+					submitBtn.disabled = false;
+				}
+				if (source === 'manual' && tokenInput) {
+					tokenInput.value = '';
+					tokenInput.focus();
+				}
+			});
+	}
+
+	function setCameraStatus(text) {
+		if (camStatusEl) {
+			camStatusEl.textContent = text;
+		}
+	}
+
+	function stopCamera() {
+		if (!scanner || !cameraRunning) {
+			if (startCamBtn) { startCamBtn.disabled = false; }
+			if (stopCamBtn) { stopCamBtn.disabled = true; }
+			return;
+		}
+		scanner.stop()
+			.catch(function () {})
+			.finally(function () {
+				cameraRunning = false;
+				if (startCamBtn) { startCamBtn.disabled = false; }
+				if (stopCamBtn) { stopCamBtn.disabled = true; }
+				setCameraStatus('Kamera nonaktif. Input manual dan pemindai USB tetap aktif.');
+			});
+	}
+
+	function startCamera() {
+		if (cameraRunning) {
+			return;
+		}
+		if (typeof window.Html5Qrcode !== 'function') {
+			setCameraStatus('Pustaka pemindai kamera belum dimuat. Gunakan input manual atau USB.');
+			return;
+		}
+		if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== 'function') {
+			setCameraStatus('Kamera memerlukan HTTPS atau localhost. Gunakan input manual atau USB di bawah.');
+			return;
+		}
+		if (!readerEl) {
+			return;
+		}
+
+		// Prime audio context on user gesture so beep tones play reliably on mobile browsers.
+		getAudioContext();
+
+		if (!scanner) {
+			scanner = new window.Html5Qrcode('qr-reader');
+		}
+
+		if (startCamBtn) { startCamBtn.disabled = true; }
+		setCameraStatus('Meminta akses kamera belakang...');
+
+		scanner.start(
+			{ facingMode: 'environment' },
+			{ fps: 10, qrbox: { width: 220, height: 220 } },
+			function onScanSuccess(decodedText) {
+				var now = Date.now();
+				if (decodedText === lastDecodedText && (now - lastDecodedAt) < DEBOUNCE_MS) {
+					return;
+				}
+				lastDecodedText = decodedText;
+				lastDecodedAt = now;
+				submitToken(decodedText, 'camera');
+			},
+			function onScanFailure() {
+				// Ignore frame-by-frame decode misses.
+			}
+		)
+			.then(function () {
+				cameraRunning = true;
+				if (stopCamBtn) { stopCamBtn.disabled = false; }
+				setCameraStatus('Kamera aktif. Arahkan kode QR tiket ke bingkai pemindaian.');
+			})
+			.catch(function () {
+				cameraRunning = false;
+				if (startCamBtn) { startCamBtn.disabled = false; }
+				if (stopCamBtn) { stopCamBtn.disabled = true; }
+				setCameraStatus('Izin kamera ditolak atau tidak tersedia. Gunakan input manual atau USB.');
+			});
+	}
+
+	form.addEventListener('submit', function (ev) {
+		ev.preventDefault();
+		getAudioContext();
+		submitToken(tokenInput ? tokenInput.value : '', 'manual');
+	});
+
+	if (startCamBtn) {
+		startCamBtn.addEventListener('click', startCamera);
+	}
+	if (stopCamBtn) {
+		stopCamBtn.addEventListener('click', stopCamera);
+	}
+	if (soundToggleBtn) {
+		soundToggleBtn.addEventListener('click', function () {
+			soundEnabled = !soundEnabled;
+			soundToggleBtn.setAttribute('aria-pressed', soundEnabled ? 'true' : 'false');
+			var label = soundToggleBtn.querySelector('[data-sound-label]');
+			if (label) {
+				label.textContent = soundEnabled ? 'Suara aktif' : 'Suara senyap';
+			}
+		});
+	}
+
+	window.addEventListener('beforeunload', function () {
+		if (scanner && cameraRunning) {
+			try { scanner.stop(); } catch (e) {}
+		}
+	});
+})();

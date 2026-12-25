@@ -139,6 +139,119 @@ class Gate extends MY_Controller
 	}
 
 	/**
+	 * GET /gate/api/v1/tickets — List recent tickets without signed QR tokens (HMAC required).
+	 */
+	public function api_tickets(): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'GET')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		$pathAndQuery = $this->currentPathAndQuery();
+		$headers = $this->collectRequestHeaders();
+		$corrId = trim((string) (HmacSigner::getHeader($headers, 'X-Correlation-ID') ?? ''));
+
+		if ( ! $this->verifyInternalHmac('GET', $pathAndQuery, '', $headers, $corrId))
+		{
+			return;
+		}
+
+		$limitRaw = (int) $this->input->get('limit', true);
+		$limit = ($limitRaw > 0) ? min(200, $limitRaw) : 50;
+		$orderCode = trim((string) $this->input->get('order_code', true));
+		if ($orderCode !== '' && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) !== 1)
+		{
+			$this->output->set_header('X-Hmac-Status: VALID');
+			$this->jsonResponse(200, array('tickets' => array()));
+			return;
+		}
+
+		$this->output->set_header('X-Hmac-Status: VALID');
+		$this->jsonResponse(200, array(
+			'tickets' => $this->gateModel->listTickets($limit, $orderCode),
+		));
+	}
+
+	/**
+	 * GET /gate/api/v1/outbox — Return recent outbox metadata plus freshly signed QR tokens in memory (HMAC required).
+	 */
+	public function api_outbox(): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'GET')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		$pathAndQuery = $this->currentPathAndQuery();
+		$headers = $this->collectRequestHeaders();
+		$corrId = trim((string) (HmacSigner::getHeader($headers, 'X-Correlation-ID') ?? ''));
+
+		if ( ! $this->verifyInternalHmac('GET', $pathAndQuery, '', $headers, $corrId))
+		{
+			return;
+		}
+
+		$limitRaw = (int) $this->input->get('limit', true);
+		$limit = ($limitRaw > 0) ? min(100, $limitRaw) : 30;
+		$messages = $this->gateModel->listOutboxMessages($limit);
+
+		$enriched = array();
+		foreach ($messages as $msg)
+		{
+			$payload = json_decode((string) ($msg['payload_json'] ?? '{}'), true);
+			$publicIds = (is_array($payload) && isset($payload['ticket_public_ids']) && is_array($payload['ticket_public_ids']))
+				? $payload['ticket_public_ids']
+				: array();
+
+			$orderTickets = $this->gateModel->getTicketsByOrderCode((string) $msg['order_code']);
+			$ticketIndexMap = array();
+			foreach ($orderTickets as $ot)
+			{
+				$pid = (string) $ot['ticket_public_id'];
+				$ticketIndexMap[$pid] = array(
+					'ticket_public_id' => $pid,
+					'ticket_index' => (int) $ot['ticket_index'],
+					'status' => (string) $ot['status'],
+					'holder_name' => (string) $ot['holder_name'],
+					'event_title_snapshot' => (string) $ot['event_title_snapshot'],
+					'tier_name_snapshot' => (string) $ot['tier_name_snapshot'],
+				);
+			}
+
+			if (count($publicIds) === 0)
+			{
+				$publicIds = array_keys($ticketIndexMap);
+			}
+
+			$qrTokens = array();
+			$ticketsMeta = array();
+			foreach ($publicIds as $rawPid)
+			{
+				$pid = strtolower(trim((string) $rawPid));
+				if (preg_match('/^[a-f0-9]{32}$/', $pid) === 1)
+				{
+					$qrTokens[$pid] = $this->signer->signTicket($pid);
+					if (isset($ticketIndexMap[$pid]))
+					{
+						$ticketsMeta[] = $ticketIndexMap[$pid];
+					}
+				}
+			}
+
+			unset($msg['claim_token']);
+			$msg['qr_tokens'] = $qrTokens;
+			$msg['tickets_meta'] = $ticketsMeta;
+			$enriched[] = $msg;
+		}
+
+		$this->output->set_header('X-Hmac-Status: VALID');
+		$this->jsonResponse(200, array('messages' => $enriched));
+	}
+
+	/**
 	 * GET /gate/api/v1/summary — Gate aggregate KPI summary (HMAC required).
 	 */
 	public function api_summary(): void
@@ -216,7 +329,7 @@ class Gate extends MY_Controller
 		$staff = $this->requireStaff(array('GATE', 'ADMIN'));
 
 		$events = array();
-		$resp = $this->httpClient->request('GATE', 'CORE', 'GET', '/api/internal/events');
+		$resp = $this->httpClient->request('GATE', 'CORE', 'GET', '/api/internal/events', array(), array('log_telemetry' => false));
 		if ((int) ($resp['status'] ?? 0) === 200 && isset($resp['json']['events']) && is_array($resp['json']['events']))
 		{
 			$events = $resp['json']['events'];

@@ -171,6 +171,42 @@ class Gate_model extends TiketSync_Gate_model_base
 	}
 
 	/**
+	 * List recent gate_tickets (newest first), optionally filtered by order_code.
+	 */
+	public function listTickets(int $limit = 50, string $orderCode = ''): array
+	{
+		$mysqli = $this->getMysqli();
+		$limit = max(1, min(200, $limit));
+		$cleanOrder = trim($orderCode);
+
+		if ($cleanOrder !== '')
+		{
+			$sql = $this->ticketSelectSql('WHERE `order_code` = ? ORDER BY `ticket_index` ASC LIMIT ?');
+			$stmt = $mysqli->prepare($sql);
+			if ($stmt === false)
+			{
+				throw new RuntimeException('Failed preparing filtered ticket list query: ' . $mysqli->error);
+			}
+			$stmt->bind_param('si', $cleanOrder, $limit);
+		}
+		else
+		{
+			$sql = $this->ticketSelectSql('ORDER BY `id` DESC LIMIT ?');
+			$stmt = $mysqli->prepare($sql);
+			if ($stmt === false)
+			{
+				throw new RuntimeException('Failed preparing ticket list query: ' . $mysqli->error);
+			}
+			$stmt->bind_param('i', $limit);
+		}
+
+		$rows = $this->fetchTicketRows($stmt);
+		$stmt->close();
+
+		return $rows;
+	}
+
+	/**
 	 * Atomic single-use gate check-in UPDATE (ADR 0002).
 	 * Returns true strictly when affected_rows === 1.
 	 */

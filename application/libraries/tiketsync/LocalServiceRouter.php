@@ -259,6 +259,96 @@ class LocalServiceRouter
 
 		$kernel->registerRoute(
 			'GET',
+			'/gate/api/v1/tickets',
+			function (array $req) use ($resolvedModel): array {
+				$limitRaw = isset($req['query']['limit']) ? (int) $req['query']['limit'] : 50;
+				$limit = ($limitRaw > 0) ? min(200, $limitRaw) : 50;
+				$orderCode = isset($req['query']['order_code']) ? trim((string) $req['query']['order_code']) : '';
+				if ($orderCode !== '' && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) !== 1)
+				{
+					return array('status' => 200, 'json' => array('tickets' => array()), 'hmac_status' => 'VALID');
+				}
+				return array(
+					'status' => 200,
+					'json' => array('tickets' => $resolvedModel->listTickets($limit, $orderCode)),
+					'hmac_status' => 'VALID',
+				);
+			},
+			array(
+				'verify_hmac' => true,
+				'source_service' => 'CORE',
+				'target_service' => 'GATE',
+				'protocol' => 'REST',
+			)
+		);
+
+		$kernel->registerRoute(
+			'GET',
+			'/gate/api/v1/outbox',
+			function (array $req) use ($resolvedModel, $resolvedSigner): array {
+				$limitRaw = isset($req['query']['limit']) ? (int) $req['query']['limit'] : 30;
+				$limit = ($limitRaw > 0) ? min(100, $limitRaw) : 30;
+				$messages = $resolvedModel->listOutboxMessages($limit);
+				$enriched = array();
+				foreach ($messages as $msg)
+				{
+					$payload = json_decode((string) ($msg['payload_json'] ?? '{}'), true);
+					$publicIds = (is_array($payload) && isset($payload['ticket_public_ids']) && is_array($payload['ticket_public_ids']))
+						? $payload['ticket_public_ids']
+						: array();
+					$orderTickets = $resolvedModel->getTicketsByOrderCode((string) $msg['order_code']);
+					$metaMap = array();
+					foreach ($orderTickets as $ot)
+					{
+						$pid = (string) $ot['ticket_public_id'];
+						$metaMap[$pid] = array(
+							'ticket_public_id' => $pid,
+							'ticket_index' => (int) $ot['ticket_index'],
+							'status' => (string) $ot['status'],
+							'holder_name' => (string) $ot['holder_name'],
+							'event_title_snapshot' => (string) $ot['event_title_snapshot'],
+							'tier_name_snapshot' => (string) $ot['tier_name_snapshot'],
+						);
+					}
+					if (count($publicIds) === 0)
+					{
+						$publicIds = array_keys($metaMap);
+					}
+					$qrTokens = array();
+					$ticketsMeta = array();
+					foreach ($publicIds as $rawPid)
+					{
+						$pid = strtolower(trim((string) $rawPid));
+						if (preg_match('/^[a-f0-9]{32}$/', $pid) === 1)
+						{
+							$qrTokens[$pid] = $resolvedSigner->signTicket($pid);
+							if (isset($metaMap[$pid]))
+							{
+								$ticketsMeta[] = $metaMap[$pid];
+							}
+						}
+					}
+					unset($msg['claim_token']);
+					$msg['qr_tokens'] = $qrTokens;
+					$msg['tickets_meta'] = $ticketsMeta;
+					$enriched[] = $msg;
+				}
+				return array(
+					'status' => 200,
+					'json' => array('messages' => $enriched),
+					'hmac_status' => 'VALID',
+				);
+			},
+			array(
+				'verify_hmac' => true,
+				'source_service' => 'CORE',
+				'target_service' => 'GATE',
+				'protocol' => 'REST',
+			)
+		);
+
+		$kernel->registerRoute(
+			'GET',
 			'/gate/api/v1/summary',
 			function () use ($resolvedModel): array {
 				return array(

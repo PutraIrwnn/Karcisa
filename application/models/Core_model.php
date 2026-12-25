@@ -1034,6 +1034,280 @@ class Core_model extends TiketSync_Core_model_base
 	}
 
 	/**
+	 * Fetch a staff user account strictly from core_staff_users by username.
+	 */
+	public function getStaffByUsername(string $username): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `username`, `full_name`, `password_hash`, `role`, `is_active`, `created_at` '
+			. 'FROM `core_staff_users` WHERE `username` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing staff lookup query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $username);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing staff lookup query: ' . $err);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$uname = '';
+		$fullName = '';
+		$passwordHash = '';
+		$role = '';
+		$isActive = 0;
+		$createdAt = '';
+		$stmt->bind_result($id, $uname, $fullName, $passwordHash, $role, $isActive, $createdAt);
+
+		$row = null;
+		if ($stmt->fetch())
+		{
+			$row = array(
+				'id' => (int) $id,
+				'username' => (string) $uname,
+				'full_name' => (string) $fullName,
+				'password_hash' => (string) $passwordHash,
+				'role' => (string) $role,
+				'is_active' => (int) $isActive,
+				'created_at' => (string) $createdAt,
+			);
+		}
+		$stmt->close();
+
+		return $row;
+	}
+
+	/**
+	 * Create a new event row in core_events.
+	 *
+	 * @throws RuntimeException with code 1062 on duplicate slug
+	 */
+	public function createEvent(array $data): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_events` '
+			. '(`slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing core_events insert: ' . $mysqli->error);
+		}
+
+		$slug = (string) $data['slug'];
+		$title = (string) $data['title'];
+		$venue = (string) $data['venue'];
+		$eventDate = (string) $data['event_date'];
+		$description = (string) $data['description'];
+		$bannerTheme = (string) ($data['banner_theme'] ?? 'cobalt');
+		$status = (string) ($data['status'] ?? 'PUBLISHED');
+
+		$stmt->bind_param('sssssss', $slug, $title, $venue, $eventDate, $description, $bannerTheme, $status);
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed inserting core_events row: ' . $err, $errno);
+		}
+		$insertId = (int) $stmt->insert_id;
+		$stmt->close();
+
+		$event = $this->getEventById($insertId);
+		if ($event === null)
+		{
+			throw new RuntimeException('Failed reloading inserted event.');
+		}
+		$event['tiers'] = array();
+		return $event;
+	}
+
+	/**
+	 * Update event publication status (DRAFT, PUBLISHED, CLOSED).
+	 */
+	public function updateEventStatus(int $eventId, string $status): bool
+	{
+		if ( ! in_array($status, array('DRAFT', 'PUBLISHED', 'CLOSED'), true))
+		{
+			return false;
+		}
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_events` SET `status` = ? WHERE `id` = ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing event status update: ' . $mysqli->error);
+		}
+		$stmt->bind_param('si', $status, $eventId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing event status update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows >= 0);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	/**
+	 * Create a new ticket tier for an existing event in core_ticket_tiers.
+	 */
+	public function createTier(array $data): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_ticket_tiers` '
+			. '(`event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order`) '
+			. 'VALUES (?, ?, ?, ?, 0, 0, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing core_ticket_tiers insert: ' . $mysqli->error);
+		}
+
+		$eventId = (int) $data['event_id'];
+		$name = (string) $data['name'];
+		$priceIdr = max(0, (int) $data['price_idr']);
+		$totalQuota = max(1, (int) $data['total_quota']);
+		$sortOrder = max(0, min(255, (int) ($data['sort_order'] ?? 1)));
+
+		$stmt->bind_param('isiii', $eventId, $name, $priceIdr, $totalQuota, $sortOrder);
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed inserting core_ticket_tiers row: ' . $err, $errno);
+		}
+		$insertId = (int) $stmt->insert_id;
+		$stmt->close();
+
+		$tier = $this->getTierById($insertId);
+		if ($tier === null)
+		{
+			throw new RuntimeException('Failed reloading inserted tier.');
+		}
+		return $tier;
+	}
+
+	/**
+	 * Fetch recent orders joined strictly with core_events and core_ticket_tiers.
+	 */
+	public function getRecentOrders(int $limit = 20): array
+	{
+		$limit = max(1, min(100, $limit));
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT o.`id`, o.`order_code`, o.`correlation_id`, o.`qty`, o.`total_amount_idr`, '
+			. 'o.`buyer_name`, o.`buyer_email`, o.`status`, o.`hold_expires_at`, o.`paid_at`, o.`created_at`, '
+			. 'e.`title` AS `event_title`, e.`slug` AS `event_slug`, t.`name` AS `tier_name` '
+			. 'FROM `core_orders` o '
+			. 'INNER JOIN `core_events` e ON e.`id` = o.`event_id` '
+			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` '
+			. 'ORDER BY o.`id` DESC LIMIT ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing recent orders query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $limit);
+		$rows = $this->fetchOrderSummaryRows($stmt);
+		$stmt->close();
+		return $rows;
+	}
+
+	/**
+	 * Fetch orders by exact status (e.g. PAID_LATE_CONFLICT) strictly from core_* tables.
+	 */
+	public function getOrdersByStatus(string $status, int $limit = 20): array
+	{
+		$limit = max(1, min(100, $limit));
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT o.`id`, o.`order_code`, o.`correlation_id`, o.`qty`, o.`total_amount_idr`, '
+			. 'o.`buyer_name`, o.`buyer_email`, o.`status`, o.`hold_expires_at`, o.`paid_at`, o.`created_at`, '
+			. 'e.`title` AS `event_title`, e.`slug` AS `event_slug`, t.`name` AS `tier_name` '
+			. 'FROM `core_orders` o '
+			. 'INNER JOIN `core_events` e ON e.`id` = o.`event_id` '
+			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` '
+			. 'WHERE o.`status` = ? ORDER BY o.`id` DESC LIMIT ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing orders-by-status query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('si', $status, $limit);
+		$rows = $this->fetchOrderSummaryRows($stmt);
+		$stmt->close();
+		return $rows;
+	}
+
+	private function fetchOrderSummaryRows(mysqli_stmt $stmt): array
+	{
+		if ( ! $stmt->execute())
+		{
+			throw new RuntimeException('Failed executing order summary query: ' . $stmt->error);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$orderCode = '';
+		$corrId = '';
+		$qty = 0;
+		$totalAmount = 0;
+		$buyerName = '';
+		$buyerEmail = '';
+		$status = '';
+		$holdExpiresAt = '';
+		$paidAt = null;
+		$createdAt = '';
+		$eventTitle = '';
+		$eventSlug = '';
+		$tierName = '';
+
+		$stmt->bind_result(
+			$id,
+			$orderCode,
+			$corrId,
+			$qty,
+			$totalAmount,
+			$buyerName,
+			$buyerEmail,
+			$status,
+			$holdExpiresAt,
+			$paidAt,
+			$createdAt,
+			$eventTitle,
+			$eventSlug,
+			$tierName
+		);
+
+		$rows = array();
+		while ($stmt->fetch())
+		{
+			$rows[] = array(
+				'id' => (int) $id,
+				'order_code' => (string) $orderCode,
+				'correlation_id' => (string) $corrId,
+				'qty' => (int) $qty,
+				'total_amount_idr' => (int) $totalAmount,
+				'buyer_name' => (string) $buyerName,
+				'buyer_email' => (string) $buyerEmail,
+				'status' => (string) $status,
+				'hold_expires_at' => (string) $holdExpiresAt,
+				'paid_at' => $paidAt !== null ? (string) $paidAt : null,
+				'created_at' => (string) $createdAt,
+				'event_title' => (string) $eventTitle,
+				'event_slug' => (string) $eventSlug,
+				'tier_name' => (string) $tierName,
+			);
+		}
+		return $rows;
+	}
+
+	/**
 	 * @param int[] $eventIds
 	 * @return array<int,array<int,array>>
 	 */

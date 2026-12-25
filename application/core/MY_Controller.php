@@ -76,7 +76,7 @@ class MY_Controller extends CI_Controller
 
 		if ( ! $isAuthenticated)
 		{
-			redirect('auth/login?next=' . rawurlencode($uri));
+			redirect('auth/login?next=' . rawurlencode($uri), 'location', 302);
 			exit;
 		}
 

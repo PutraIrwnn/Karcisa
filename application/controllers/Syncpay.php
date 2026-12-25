@@ -229,9 +229,10 @@ class Syncpay extends MY_Controller
 	 */
 	public function console(): void
 	{
-		$this->requireStaff(array('ADMIN'));
+		$staff = $this->requireStaff(array('ADMIN'));
 
 		$this->load->view('syncpay/console', array(
+			'staff' => $staff,
 			'charges' => $this->syncpayModel->listCharges(50),
 			'deliveries' => $this->syncpayModel->getRecentDeliveries(50),
 			'csrf_name' => $this->security->get_csrf_token_name(),
