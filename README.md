@@ -165,20 +165,3 @@ TiketSync/
 ├── GLOSSARY.md                # Istilah domain resmi lintas layanan
 └── index.php / .htaccess      # Front controller & clean URL Apache
 ```
-
-## Materi Expo & Presentasi
-
-- [`deploy/x-banner-60x160.html`](deploy/x-banner-60x160.html): Master cetak X-Banner **60 &times; 160 cm** (cetak ke PDF lewat browser dengan ukuran halaman `@page { size: 600mm 1600mm; margin: 0; }`, QR &ge; 15 &times; 15 cm).
-- [`deploy/ppt-uas-tiketsync.html`](deploy/ppt-uas-tiketsync.html): Deck presentasi UAS **11 slide** (`ArrowLeft`/`ArrowRight` untuk navigasi, tombol **Cetak PDF** untuk ekspor 16:9).
-
-## Checklist Push GitHub & Arsip `.zip` BOC
-
-Berkas yang **sudah otomatis dikecualikan** oleh [`.gitignore`](.gitignore) (jangan ikut dipush maupun dimasukkan ke `.zip` BOC):
-- `_refs/`, `.superpowers/`
-- `application/config/tiketsync.local.php`
-- `application/logs/*.php` (kecuali `index.html`)
-- `application/cache/*` (kecuali `index.html`)
-- `*.zip`, `*.log`, `.DS_Store`, `Thumbs.db`
-
-**Wajib disertakan** di arsip `.zip` BOC (batas **15 Januari 2027**):
-- `application/` (tanpa `tiketsync.local.php`), `assets/`, `system/`, `database/tiketsync.sql`, `deploy/`, `docs/`, `GLOSSARY.md`, `index.php`, `.htaccess`, `README.md`, serta berkas PPT (`.html` atau ekspor `.pdf`/`.pptx`).
