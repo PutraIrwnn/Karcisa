@@ -1,0 +1,11 @@
+_refs/
+.superpowers/
+application/config/tiketsync.local.php
+application/logs/*.php
+!application/logs/index.html
+application/cache/*
+!application/cache/index.html
+*.zip
+*.log
+.DS_Store
+Thumbs.db
