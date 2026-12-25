@@ -20,6 +20,8 @@ $this->load->view('layouts/stage_pass', array(
 		$initialPrice = $hasAvailable ? (int) $selectedTier['price_idr'] : 0;
 		$initialTierName = $hasAvailable ? (string) $selectedTier['name'] : 'Habis';
 		$holdMinutes = function_exists('tiketsync_config') ? (int) tiketsync_config('HOLD_TTL_MINUTES', 10) : 10;
+		$posterUrl = ts_event_image_url($event);
+		$dateParts = ts_event_date_parts((string) $event['event_date']);
 		$channels = array(
 			'QRIS' => 'QRIS',
 			'VA_BCA' => 'VA BCA',
@@ -33,22 +35,32 @@ $this->load->view('layouts/stage_pass', array(
 			<span>Kembali ke katalog</span>
 		</a>
 
-		<div class="page-head">
-			<h1 class="page-title"><?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
-			<ul class="meta-list">
-				<li class="meta-item">
-					<?php echo ts_icon('calendar', 16); ?>
-					<span><?php echo htmlspecialchars(ts_format_datetime_id((string) $event['event_date']), ENT_QUOTES, 'UTF-8'); ?></span>
-				</li>
-				<li class="meta-item">
-					<?php echo ts_icon('pin', 16); ?>
-					<span><?php echo htmlspecialchars((string) $event['venue'], ENT_QUOTES, 'UTF-8'); ?></span>
-				</li>
-			</ul>
-			<?php if ( ! empty($event['description'])): ?>
-				<p class="page-lead" style="margin-top: var(--space-3);"><?php echo htmlspecialchars((string) $event['description'], ENT_QUOTES, 'UTF-8'); ?></p>
-			<?php endif; ?>
-		</div>
+		<header class="event-hero-banner">
+			<img class="event-hero-banner-img" src="<?php echo htmlspecialchars($posterUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="">
+			<div class="event-hero-banner-scrim" aria-hidden="true"></div>
+			<div class="event-hero-banner-inner">
+				<div class="poster-date-badge event-hero-date">
+					<span class="poster-date-day"><?php echo htmlspecialchars($dateParts['day'], ENT_QUOTES, 'UTF-8'); ?></span>
+					<span class="poster-date-month"><?php echo htmlspecialchars($dateParts['month'], ENT_QUOTES, 'UTF-8'); ?></span>
+				</div>
+				<div class="event-hero-copy">
+					<h1 class="event-hero-title"><?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
+					<ul class="event-hero-meta">
+						<li class="meta-item">
+							<?php echo ts_icon('calendar', 16); ?>
+							<span><?php echo htmlspecialchars(ts_format_datetime_id((string) $event['event_date']), ENT_QUOTES, 'UTF-8'); ?></span>
+						</li>
+						<li class="meta-item">
+							<?php echo ts_icon('pin', 16); ?>
+							<span><?php echo htmlspecialchars((string) $event['venue'], ENT_QUOTES, 'UTF-8'); ?></span>
+						</li>
+					</ul>
+					<?php if ( ! empty($event['description'])): ?>
+						<p class="event-hero-desc"><?php echo htmlspecialchars((string) $event['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+					<?php endif; ?>
+				</div>
+			</div>
+		</header>
 
 		<?php if ( ! empty($error)): ?>
 			<div class="alert alert-error" role="alert">

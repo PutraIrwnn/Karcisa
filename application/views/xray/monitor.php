@@ -12,6 +12,19 @@ $renderContent = function () use ($heldVal, $soldVal, $checkedInVal) {
 	ob_start();
 	?>
 	<div id="xray-root" data-stream-url="<?php echo htmlspecialchars(base_url('api/xray/stream'), ENT_QUOTES, 'UTF-8'); ?>">
+		<div class="role-context-bar">
+			<div class="role-context-copy">
+				<span class="role-pill role-pill-eai">Panel Teknis Internal</span>
+				<span>Halaman pemantauan integrasi antarlayanan (Core, SyncPay, Gate) untuk tim teknis dan sesi demo Expo. Terpisah dari area pemesanan pengunjung.</span>
+			</div>
+			<div class="role-context-actions">
+				<a class="btn btn-secondary mc-btn-sm" href="<?php echo htmlspecialchars(base_url('panel'), ENT_QUOTES, 'UTF-8'); ?>">
+					<?php echo ts_icon('shield', 16); ?>
+					<span>Masuk staf</span>
+				</a>
+			</div>
+		</div>
+
 		<div class="mc-page-head">
 			<div>
 				<h1 class="page-title">Monitor EAI langsung</h1>

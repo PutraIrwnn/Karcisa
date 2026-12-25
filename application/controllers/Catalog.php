@@ -37,9 +37,11 @@ class Catalog extends MY_Controller
 	{
 		$this->holdModule->reclaimAllExpired();
 		$events = $this->coreModel->getPublishedEventsWithTiers();
+		$myOrders = $this->holdModule->getAuthorizedOrdersFromCookies($_COOKIE, 3);
 
 		$this->load->view('buyer/catalog', array(
 			'events' => $events,
+			'myOrders' => $myOrders,
 		));
 	}
 

@@ -13,8 +13,9 @@ $renderContent = function () use ($errText, $userVal, $nextVal, $csrfTokenName, 
 	<div class="mc-login-wrap">
 		<div class="panel">
 			<div class="page-head">
+				<span class="role-pill role-pill-staff" style="margin-bottom: var(--space-3);">Portal Panitia dan Gate</span>
 				<h1 class="page-title">Masuk staf</h1>
-				<p class="page-lead">Gunakan akun admin atau petugas gate untuk mengakses konsol operasional.</p>
+				<p class="page-lead">Gunakan akun admin atau petugas gate untuk mengakses konsol operasional dan pemindai QR.</p>
 			</div>
 
 			<?php if ($errText !== ''): ?>
@@ -47,7 +48,18 @@ $renderContent = function () use ($errText, $userVal, $nextVal, $csrfTokenName, 
 			</form>
 		</div>
 
-		<p class="mc-login-note">Pemantau publik tanpa login tersedia di tautan X-Ray pada bilah navigasi.</p>
+		<div class="mc-login-roles">
+			<div class="mc-login-role-row">
+				<strong>admin</strong>
+				<span>Kelola acara, kuota tiket, transaksi SyncPay, dan kotak masuk e-tiket</span>
+			</div>
+			<div class="mc-login-role-row">
+				<strong>gate</strong>
+				<span>Buka pemindai QR check-in pintu masuk dan lihat riwayat pemindaian</span>
+			</div>
+		</div>
+
+		<p class="mc-login-note">Area khusus panitia dan administrator melalui jalur internal. Monitor integrasi tersedia di menu atas.</p>
 	</div>
 	<?php
 	return (string) ob_get_clean();

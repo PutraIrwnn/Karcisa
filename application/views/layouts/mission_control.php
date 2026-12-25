@@ -31,6 +31,8 @@ if ( ! function_exists('ts_icon'))
 			'volume' => '<path d="M11 5 6 9H3v6h3l5 4V5Z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/>',
 			'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
 			'x-circle' => '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
+			'user' => '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+			'arrow-right' => '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
 		);
 
 		$body = isset($paths[$name]) ? $paths[$name] : '';
@@ -74,7 +76,8 @@ $activeNavKey = isset($activeNav) ? (string) $activeNav : '';
 $staffData = (isset($staff) && is_array($staff) && ! empty($staff['role'])) ? $staff : null;
 $staffRole = $staffData !== null ? (string) $staffData['role'] : '';
 $staffLabel = $staffData !== null ? (string) ($staffData['full_name'] ?? $staffData['username'] ?? '') : '';
-$brandHref = ($staffRole === 'ADMIN') ? base_url('admin') : (($staffRole === 'GATE') ? base_url('gate/scanner') : base_url('xray'));
+$brandHref = ($staffRole === 'ADMIN') ? base_url('admin') : (($staffRole === 'GATE') ? base_url('gate/scanner') : base_url('panel'));
+$roleBadgeText = ($staffRole === 'ADMIN') ? 'Konsol Admin' : (($staffRole === 'GATE') ? 'Petugas Gate' : 'Portal Operasional');
 $scriptList = isset($scripts) && is_array($scripts) ? $scripts : array();
 $csrfTokenName = isset($csrf_name) ? (string) $csrf_name : $this->security->get_csrf_token_name();
 $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_csrf_hash();
@@ -94,29 +97,32 @@ $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_
 <body>
 	<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 
-	<header class="mc-header">
-		<div class="container mc-container mc-header-inner">
+	<header class="site-header">
+		<div class="container<?php echo $staffData !== null ? ' mc-container' : ''; ?> header-inner">
 			<a class="brand-link" href="<?php echo htmlspecialchars($brandHref, ENT_QUOTES, 'UTF-8'); ?>">
-				<span class="brand-mark"><?php echo ts_icon('layers', 16); ?></span>
+				<span class="brand-mark"><?php echo ts_icon('ticket', 16); ?></span>
 				<span>TiketSync</span>
-				<span class="brand-subtitle">Mission Control</span>
+				<?php if ($roleBadgeText !== ''): ?>
+					<span class="brand-subtitle"><?php echo htmlspecialchars($roleBadgeText, ENT_QUOTES, 'UTF-8'); ?></span>
+				<?php endif; ?>
 			</a>
 
-			<nav class="mc-nav" aria-label="Navigasi operasional">
+			<nav class="site-nav" aria-label="Navigasi utama">
 				<?php if ($staffRole === 'ADMIN'): ?>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('admin'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'admin' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('shield', 16); ?><span>Dasbor</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('admin/events'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'events' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('calendar', 16); ?><span>Acara</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('admin/mailbox'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'mailbox' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('mail', 16); ?><span>Kotak masuk</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('syncpay/console'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'syncpay' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('terminal', 16); ?><span>SyncPay</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('gate/scanner'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'scanner' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('camera', 16); ?><span>Pemindai</span></a>
-					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>X-Ray</span></a>
+					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>Monitor EAI</span></a>
+					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"><?php echo ts_icon('ticket', 16); ?><span>Katalog</span></a>
 				<?php elseif ($staffRole === 'GATE'): ?>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('gate/scanner'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'scanner' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('camera', 16); ?><span>Pemindai</span></a>
-					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>X-Ray</span></a>
-				<?php else: ?>
-					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>X-Ray</span></a>
+					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>Monitor EAI</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"><?php echo ts_icon('ticket', 16); ?><span>Katalog</span></a>
-					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('auth/login'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'login' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('shield', 16); ?><span>Masuk staf</span></a>
+				<?php else: ?>
+					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'xray' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('activity', 16); ?><span>Monitor EAI</span></a>
+					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('panel'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'login' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('shield', 16); ?><span>Masuk staf</span></a>
 				<?php endif; ?>
 
 				<?php if ($staffData !== null): ?>
@@ -146,9 +152,15 @@ $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_
 	</main>
 
 	<footer class="site-footer">
-		<div class="container mc-container footer-inner">
-			<span>TiketSync · Konsol operasional lintas layanan</span>
-			<span>Aset lokal offline dan verifikasi HMAC aktif</span>
+		<div class="container<?php echo $staffData !== null ? ' mc-container' : ''; ?> footer-inner">
+			<div class="footer-brand">
+				<span class="footer-title">TiketSync</span>
+				<span>Portal internal dan monitor integrasi</span>
+			</div>
+			<div class="footer-links">
+				<a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">Halaman publik</a>
+				<a href="<?php echo htmlspecialchars(base_url('xray'), ENT_QUOTES, 'UTF-8'); ?>">Monitor EAI</a>
+			</div>
 		</div>
 	</footer>
 </body>

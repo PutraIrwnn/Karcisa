@@ -107,7 +107,7 @@ $this->load->view('layouts/stage_pass', array(
 						<dd><?php echo htmlspecialchars(ts_format_datetime_id((string) $order['hold_expires_at']), ENT_QUOTES, 'UTF-8'); ?></dd>
 					</div>
 					<div class="summary-row">
-						<dt>Trace ID</dt>
+						<dt>Referensi transaksi</dt>
 						<dd><code><?php echo htmlspecialchars((string) $order['correlation_id'], ENT_QUOTES, 'UTF-8'); ?></code></dd>
 					</div>
 				</dl>

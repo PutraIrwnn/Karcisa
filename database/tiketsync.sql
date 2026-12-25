@@ -248,12 +248,22 @@ INSERT INTO `core_events` (`id`, `slug`, `title`, `venue`, `event_date`, `descri
    'cobalt', 'PUBLISHED'),
   (2, 'tech-integration-summit-2027', 'Tech Integration Summit 2027', 'Auditorium Gedung B', '2027-01-27 09:00:00',
    'Seminar dan lokakarya arsitektur sistem terdistribusi, webhook idempoten, dan keamanan API modern bersama praktisi industri.',
-   'slate', 'PUBLISHED');
+   'slate', 'PUBLISHED'),
+  (3, 'senja-indie-fair-2027', 'Senja Indie & Art Fair 2027', 'Plaza Tengah Kampus', '2027-02-05 17:00:00',
+   'Pasar kreatif mahasiswa, pameran karya visual, dan panggung musik akustik malam hari dengan sistem tiket terintegrasi.',
+   'amber', 'PUBLISHED'),
+  (4, 'workshop-api-qr-2027', 'Workshop API & QR Security 2027', 'Lab Rekayasa Perangkat Lunak Lt. 3', '2027-02-12 13:00:00',
+   'Sesi praktik membangun endpoint webhook idempoten, tanda tangan HMAC-SHA256, dan penerbitan e-tiket QR bebas duplikasi.',
+   'emerald', 'PUBLISHED');
 
 INSERT INTO `core_ticket_tiers` (`id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order`) VALUES
-  (1, 1, 'Regular',       75000,  120, 0, 0, 1),
-  (2, 1, 'Festival',      125000,  60, 0, 0, 2),
-  (3, 1, 'VIP Stage',     200000,  25, 0, 0, 3),
-  (4, 2, 'Mahasiswa',     50000,  100, 0, 0, 1),
-  (5, 2, 'Umum',          150000,  50, 0, 0, 2),
-  (6, 2, 'Workshop Pass', 250000,  20, 0, 0, 3);
+  (1, 1, 'Regular',             75000,  120, 0, 0, 1),
+  (2, 1, 'Festival',            125000,  60, 0, 0, 2),
+  (3, 1, 'VIP Stage',           200000,  25, 0, 0, 3),
+  (4, 2, 'Mahasiswa',           50000,  100, 0, 0, 1),
+  (5, 2, 'Umum',                150000,  50, 0, 0, 2),
+  (6, 2, 'Workshop Pass',       250000,  20, 0, 0, 3),
+  (7, 3, 'Tiket Masuk',         35000,  150, 0, 0, 1),
+  (8, 3, 'Bundling Karya',      85000,   40, 0, 0, 2),
+  (9, 4, 'Peserta Mahasiswa',   40000,   45, 0, 0, 1),
+  (10, 4, 'Umum + Sertifikat',  95000,   25, 0, 0, 2);

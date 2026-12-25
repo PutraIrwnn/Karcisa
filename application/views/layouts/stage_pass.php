@@ -18,6 +18,12 @@ if ( ! function_exists('ts_icon'))
 			'refresh' => '<path d="M20 11a8 8 0 1 0 2 5.3"/><path d="M20 4v7h-7"/>',
 			'shield' => '<path d="M12 3 5 6v5c0 4.5 3 8.5 7 10 4-1.5 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/>',
 			'arrow-left' => '<path d="M19 12H5"/><path d="m11 6-6 6 6 6"/>',
+			'arrow-right' => '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
+			'activity' => '<path d="M22 12h-4l-3 7-4-14-3 7H2"/>',
+			'lock' => '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+			'credit-card' => '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>',
+			'user' => '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+			'search' => '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
 			'copy' => '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
 			'qr' => '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/>',
 		);
@@ -63,6 +69,105 @@ if ( ! function_exists('ts_format_idr'))
 	}
 }
 
+if ( ! function_exists('ts_event_date_parts'))
+{
+	/**
+	 * Extract short Indonesian calendar badge parts (e.g. day=20, month=JAN, year=2027).
+	 *
+	 * @return array{day:string,month:string,year:string}
+	 */
+	function ts_event_date_parts(string $datetime): array
+	{
+		$ts = strtotime($datetime);
+		if ($ts === false)
+		{
+			return array('day' => '--', 'month' => '---', 'year' => '');
+		}
+		static $months = array(
+			1 => 'JAN', 2 => 'FEB', 3 => 'MAR', 4 => 'APR', 5 => 'MEI', 6 => 'JUN',
+			7 => 'JUL', 8 => 'AGU', 9 => 'SEP', 10 => 'OKT', 11 => 'NOV', 12 => 'DES',
+		);
+		return array(
+			'day' => date('j', $ts),
+			'month' => $months[(int) date('n', $ts)],
+			'year' => date('Y', $ts),
+		);
+	}
+}
+
+if ( ! function_exists('ts_event_category'))
+{
+	/**
+	 * Classify an event into a buyer-friendly filter category.
+	 *
+	 * @return array{key:string,label:string}
+	 */
+	function ts_event_category(array $event): array
+	{
+		$slug = strtolower((string) ($event['slug'] ?? ''));
+		$title = strtolower((string) ($event['title'] ?? ''));
+		$theme = strtolower((string) ($event['banner_theme'] ?? ''));
+
+		if (strpos($slug, 'workshop') !== false || strpos($title, 'workshop') !== false || strpos($theme, 'emerald') !== false)
+		{
+			return array('key' => 'workshop', 'label' => 'Workshop');
+		}
+		if (strpos($slug, 'indie') !== false || strpos($title, 'indie') !== false || strpos($title, 'seni') !== false || strpos($title, 'art') !== false || strpos($theme, 'amber') !== false)
+		{
+			return array('key' => 'seni', 'label' => 'Seni dan Indie');
+		}
+		if (strpos($slug, 'soundwave') !== false || strpos($title, 'konser') !== false || strpos($title, 'music') !== false || strpos($title, 'fest') !== false || strpos($theme, 'cobalt') !== false)
+		{
+			return array('key' => 'konser', 'label' => 'Konser Musik');
+		}
+		return array('key' => 'seminar', 'label' => 'Seminar dan Tech');
+	}
+}
+
+if ( ! function_exists('ts_event_image_url'))
+{
+	/**
+	 * Resolve a local offline poster image for an event based on slug or banner_theme.
+	 */
+	function ts_event_image_url(array $event): string
+	{
+		$slug = strtolower((string) ($event['slug'] ?? ''));
+		$theme = strtolower((string) ($event['banner_theme'] ?? ''));
+		$title = strtolower((string) ($event['title'] ?? ''));
+
+		if (strpos($slug, 'workshop') !== false || strpos($title, 'workshop') !== false || strpos($theme, 'emerald') !== false)
+		{
+			if (is_file(FCPATH . 'assets/img/event-workshop-api.jpg'))
+			{
+				return base_url('assets/img/event-workshop-api.jpg');
+			}
+			return base_url('assets/img/event-tech-summit.jpg');
+		}
+		if (strpos($slug, 'indie') !== false || strpos($title, 'indie') !== false || strpos($title, 'seni') !== false || strpos($title, 'art') !== false || strpos($theme, 'amber') !== false)
+		{
+			return base_url('assets/img/event-indie-fest.jpg');
+		}
+		if (strpos($slug, 'soundwave') !== false
+			|| strpos($title, 'konser') !== false
+			|| strpos($title, 'music') !== false
+			|| strpos($title, 'fest') !== false
+			|| strpos($theme, 'cobalt') !== false
+			|| strpos($theme, 'concert') !== false)
+		{
+			return base_url('assets/img/event-soundwave.jpg');
+		}
+		if (strpos($slug, 'tech') !== false
+			|| strpos($slug, 'summit') !== false
+			|| strpos($title, 'seminar') !== false
+			|| strpos($title, 'summit') !== false
+			|| strpos($theme, 'slate') !== false)
+		{
+			return base_url('assets/img/event-tech-summit.jpg');
+		}
+		return base_url('assets/img/hero-concert.jpg');
+	}
+}
+
 if ( ! function_exists('ts_safe_return_url'))
 {
 	/**
@@ -99,6 +204,17 @@ $brandLabel = isset($brandTitle) && $brandTitle !== '' ? (string) $brandTitle : 
 $subtitleText = isset($brandSubtitle) ? (string) $brandSubtitle : '';
 $isNarrow = ! empty($narrow);
 $scriptList = isset($scripts) && is_array($scripts) ? $scripts : array();
+$cookieOrderCount = 0;
+if (isset($_COOKIE) && is_array($_COOKIE))
+{
+	foreach ($_COOKIE as $ck => $cv)
+	{
+		if (is_string($ck) && is_string($cv) && $cv !== '' && strpos($ck, 'ts_order_') === 0)
+		{
+			$cookieOrderCount++;
+		}
+	}
+}
 ?><!DOCTYPE html>
 <html lang="id" data-surface="stage-pass">
 <head>
@@ -126,7 +242,15 @@ $scriptList = isset($scripts) && is_array($scripts) ? $scripts : array();
 				<?php if ($subtitleText !== ''): ?>
 					<span class="brand-subtitle"><?php echo htmlspecialchars($subtitleText, ENT_QUOTES, 'UTF-8'); ?></span>
 				<?php endif; ?>
-				<a class="nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'catalog' ? ' aria-current="page"' : ''; ?>>Katalog</a>
+				<a class="nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'catalog' ? ' aria-current="page"' : ''; ?>>Jelajahi acara</a>
+				<a class="nav-link nav-link-hide-sm" href="<?php echo htmlspecialchars(base_url('#cara-pesan'), ENT_QUOTES, 'UTF-8'); ?>">Cara pesan</a>
+				<a class="nav-link nav-link-tickets" href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'my_tickets' ? ' aria-current="page"' : ''; ?>>
+					<?php echo ts_icon('ticket', 16); ?>
+					<span>Tiket saya</span>
+					<?php if ($cookieOrderCount > 0): ?>
+						<span class="nav-count-pill tabular"><?php echo (int) $cookieOrderCount; ?></span>
+					<?php endif; ?>
+				</a>
 			</nav>
 		</div>
 	</header>
@@ -152,8 +276,15 @@ $scriptList = isset($scripts) && is_array($scripts) ? $scripts : array();
 
 	<footer class="site-footer">
 		<div class="container<?php echo $isNarrow ? ' container-narrow' : ''; ?> footer-inner">
-			<span>TiketSync · Sistem tiket lintas layanan</span>
-			<span>Pembayaran lokal dan kode QR terverifikasi</span>
+			<div class="footer-brand">
+				<span class="footer-title">TiketSync</span>
+				<span>Sistem pemesanan tiket event dan konser lintas layanan</span>
+			</div>
+			<div class="footer-links">
+				<a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">Jelajahi acara</a>
+				<a href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>">Tiket saya</a>
+				<a href="<?php echo htmlspecialchars(base_url('#cara-pesan'), ENT_QUOTES, 'UTF-8'); ?>">Cara pesan</a>
+			</div>
 		</div>
 	</footer>
 </body>

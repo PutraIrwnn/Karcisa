@@ -53,6 +53,7 @@ if ( ! function_exists('tiketsync_defaults'))
 			'INTERNAL_BASE_URL' => '',
 			'INTERNAL_TRANSPORT' => 'auto',
 			'HOLD_TTL_MINUTES' => '10',
+			'SYNCPAY_AUTO_SETTLE_SECONDS' => '5',
 			'SMTP_HOST' => '',
 			'SMTP_PORT' => '587',
 			'SMTP_USER' => '',

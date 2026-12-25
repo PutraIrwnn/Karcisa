@@ -43,6 +43,68 @@ class Orders extends MY_Controller
 	}
 
 	/**
+	 * GET|POST /tiket-saya — Retrieve orders saved on this device cookie or by order_code + buyer_email.
+	 */
+	public function my_tickets(): void
+	{
+		$this->holdModule->reclaimAllExpired();
+		$lookupError = null;
+		$lastCode = '';
+		$lastEmail = '';
+
+		if (strtoupper((string) $this->input->method(true)) === 'POST')
+		{
+			$lastCode = strtoupper(trim((string) $this->input->post('order_code', true)));
+			$lastEmail = trim((string) $this->input->post('buyer_email', true));
+
+			if ( ! $this->isValidOrderCode($lastCode) || $lastEmail === '')
+			{
+				$this->output->set_status_header(422);
+				$lookupError = 'Masukkan kode pesanan dan alamat email yang digunakan saat memesan.';
+			}
+			else
+			{
+				$order = $this->coreModel->getOrderWithDetailsByCode($lastCode);
+				$expectedEmail = ($order !== null) ? strtolower(trim((string) ($order['buyer_email'] ?? ''))) : '';
+				$givenEmail = strtolower($lastEmail);
+
+				if ($order === null || $expectedEmail === '' || ! hash_equals($expectedEmail, $givenEmail))
+				{
+					$this->output->set_status_header(404);
+					$lookupError = 'Pesanan tidak ditemukan atau alamat email tidak cocok.';
+				}
+				else
+				{
+					$token = $this->holdModule->deriveOrderAccessToken($order);
+					setcookie(
+						'ts_order_' . (string) $order['order_code'],
+						$token,
+						array(
+							'expires' => time() + 86400,
+							'path' => '/',
+							'secure' => is_https_request($_SERVER),
+							'httponly' => true,
+							'samesite' => 'Lax',
+						)
+					);
+					redirect(base_url('order/' . rawurlencode((string) $order['order_code'])));
+					return;
+				}
+			}
+		}
+
+		$savedOrders = $this->holdModule->getAuthorizedOrdersFromCookies($_COOKIE, 10);
+		$this->load->view('buyer/my_tickets', array(
+			'orders' => $savedOrders,
+			'error' => $lookupError,
+			'lastCode' => $lastCode,
+			'lastEmail' => $lastEmail,
+			'csrf_name' => $this->security->get_csrf_token_name(),
+			'csrf_hash' => $this->security->get_csrf_hash(),
+		));
+	}
+
+	/**
 	 * GET /order/{order_code} — Minimal order/pass HTML view guarded by HttpOnly cookie or ?k= HMAC.
 	 */
 	public function show(string $orderCode = ''): void

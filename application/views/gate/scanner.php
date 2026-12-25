@@ -17,12 +17,32 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 		</div>
 	</div>
 
+	<section class="panel" style="margin-bottom: var(--space-5);" aria-label="Pilih acara aktif di gate">
+		<div class="mc-form-row" style="align-items: end;">
+			<div class="field">
+				<label class="field-label" for="event_ref">Acara yang sedang dijaga (berlaku untuk kamera dan manual)</label>
+				<select class="input" id="event_ref" name="event_ref" form="scan-form" required>
+					<?php if (count($eventList) === 0): ?>
+						<option value="">Tidak ada acara tersedia</option>
+					<?php else: ?>
+						<?php foreach ($eventList as $event): ?>
+							<option value="<?php echo htmlspecialchars((string) $event['slug'], ENT_QUOTES, 'UTF-8'); ?>">
+								<?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?>
+							</option>
+						<?php endforeach; ?>
+					<?php endif; ?>
+				</select>
+			</div>
+			<p class="field-hint" style="margin: 0; align-self: center;">Pastikan acara yang dipilih sesuai dengan pintu masuk acara yang Anda jaga sebelum memindai.</p>
+		</div>
+	</section>
+
 	<section id="scan-verdict" class="mc-verdict" role="status" aria-live="assertive">
 		<h2 id="scan-verdict-title" class="mc-verdict-title">
 			<?php echo ts_icon('qr', 24); ?>
 			<span>Siap memindai tiket</span>
 		</h2>
-		<p id="scan-verdict-msg" class="mc-verdict-msg">Pilih acara aktif, lalu arahkan kamera ke kode QR atau masukkan token melalui pemindai USB.</p>
+		<p id="scan-verdict-msg" class="mc-verdict-msg">Pilih acara aktif di atas, lalu arahkan kamera ke kode QR atau masukkan token melalui pemindai USB.</p>
 		<div id="scan-verdict-detail" class="mc-verdict-detail"></div>
 	</section>
 
@@ -48,6 +68,10 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 					<?php echo ts_icon('volume', 16); ?>
 					<span data-sound-label>Suara aktif</span>
 				</button>
+				<button class="btn btn-secondary" id="btn-mirror-toggle" type="button" aria-pressed="false">
+					<?php echo ts_icon('refresh', 16); ?>
+					<span data-mirror-label>Cermin kamera</span>
+				</button>
 			</div>
 		</section>
 
@@ -55,21 +79,6 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 			<h2 id="heading-manual" class="section-title">Verifikasi manual dan USB</h2>
 			<form id="scan-form" class="stack-sm" method="post" action="<?php echo htmlspecialchars(base_url('gate/api/v1/checkin'), ENT_QUOTES, 'UTF-8'); ?>" data-csrf-name="<?php echo htmlspecialchars($csrfTokenName, ENT_QUOTES, 'UTF-8'); ?>">
 				<input type="hidden" name="<?php echo htmlspecialchars($csrfTokenName, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($csrfTokenHash, ENT_QUOTES, 'UTF-8'); ?>">
-
-				<div class="field">
-					<label class="field-label" for="event_ref">Acara aktif</label>
-					<select class="input" id="event_ref" name="event_ref" required>
-						<?php if (count($eventList) === 0): ?>
-							<option value="">Tidak ada acara tersedia</option>
-						<?php else: ?>
-							<?php foreach ($eventList as $event): ?>
-								<option value="<?php echo htmlspecialchars((string) $event['slug'], ENT_QUOTES, 'UTF-8'); ?>">
-									<?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?>
-								</option>
-							<?php endforeach; ?>
-						<?php endif; ?>
-					</select>
-				</div>
 
 				<div class="field">
 					<label class="field-label" for="qr_token">Kode QR tiket</label>

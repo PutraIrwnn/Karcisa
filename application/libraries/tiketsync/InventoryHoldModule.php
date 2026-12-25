@@ -444,6 +444,51 @@ class InventoryHoldModule
 	}
 
 	/**
+	 * Collect valid orders authorized by HttpOnly ts_order_* cookies, newest first.
+	 *
+	 * @param array<string,mixed> $cookies
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function getAuthorizedOrdersFromCookies(array $cookies, int $limit = 10): array
+	{
+		$candidates = array();
+		foreach ($cookies as $name => $token)
+		{
+			if ( ! is_string($name) || ! is_string($token) || strpos($name, 'ts_order_') !== 0)
+			{
+				continue;
+			}
+			$code = substr($name, 9);
+			if (preg_match('/^[A-Za-z0-9_-]{1,64}$/', $code) !== 1 || $token === '')
+			{
+				continue;
+			}
+			$candidates[$code] = $token;
+		}
+
+		if (count($candidates) === 0)
+		{
+			return array();
+		}
+
+		$found = array();
+		foreach ($candidates as $code => $token)
+		{
+			$order = $this->model->getOrderWithDetailsByCode((string) $code);
+			if ($order !== null && $this->authorizeOrderAccess($order, $token, null))
+			{
+				$found[] = $order;
+			}
+		}
+
+		usort($found, function (array $a, array $b): int {
+			return (int) ($b['id'] ?? 0) <=> (int) ($a['id'] ?? 0);
+		});
+
+		return ($limit > 0 && count($found) > $limit) ? array_slice($found, 0, $limit) : $found;
+	}
+
+	/**
 	 * Reconcile an order against PaymentGatewaySeam (outside DB lock).
 	 * Task 5 wires $onPaidFulfill to WebhookReceiverModule for PAID fulfillment/resume.
 	 *

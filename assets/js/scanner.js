@@ -25,6 +25,7 @@
 	var startCamBtn = document.getElementById('btn-camera-start');
 	var stopCamBtn = document.getElementById('btn-camera-stop');
 	var soundToggleBtn = document.getElementById('btn-sound-toggle');
+	var mirrorToggleBtn = document.getElementById('btn-mirror-toggle');
 	var readerEl = document.getElementById('qr-reader');
 	var camStatusEl = document.getElementById('camera-status');
 
@@ -45,7 +46,10 @@
 	var scanner = null;
 	var cameraRunning = false;
 	var busy = false;
+	var selectingEvent = false;
 	var soundEnabled = true;
+	var isMobileTouch = (navigator.maxTouchPoints > 1) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+	var mirrorEnabled = !isMobileTouch;
 	var audioCtx = null;
 	var lastDecodedText = '';
 	var lastDecodedAt = 0;
@@ -266,6 +270,9 @@
 				var isValid = data.verdict === 'VALID' && data.ok === true;
 				var details = [];
 				if (data.ticket) {
+					if (data.ticket.event_title_snapshot) {
+						details.push('Acara tiket: ' + data.ticket.event_title_snapshot);
+					}
 					if (data.ticket.holder_name) {
 						details.push('Pemegang: ' + data.ticket.holder_name);
 					}
@@ -372,6 +379,9 @@
 			{ facingMode: 'environment' },
 			{ fps: 10, qrbox: { width: 220, height: 220 } },
 			function onScanSuccess(decodedText) {
+				if (selectingEvent) {
+					return;
+				}
 				var now = Date.now();
 				if (decodedText === lastDecodedText && (now - lastDecodedAt) < DEBOUNCE_MS) {
 					return;
@@ -398,6 +408,30 @@
 			});
 	}
 
+	if (eventSelect) {
+		var selectGuardTimer = null;
+		var clearSelectGuard = function () {
+			selectingEvent = false;
+			if (selectGuardTimer !== null) {
+				window.clearTimeout(selectGuardTimer);
+				selectGuardTimer = null;
+			}
+		};
+		eventSelect.addEventListener('mousedown', function () {
+			selectingEvent = true;
+			if (selectGuardTimer !== null) {
+				window.clearTimeout(selectGuardTimer);
+			}
+			selectGuardTimer = window.setTimeout(clearSelectGuard, 3000);
+		});
+		eventSelect.addEventListener('blur', clearSelectGuard);
+		eventSelect.addEventListener('change', function () {
+			clearSelectGuard();
+			lastDecodedText = '';
+			lastDecodedAt = 0;
+		});
+	}
+
 	form.addEventListener('submit', function (ev) {
 		ev.preventDefault();
 		getAudioContext();
@@ -418,6 +452,27 @@
 			if (label) {
 				label.textContent = soundEnabled ? 'Suara aktif' : 'Suara senyap';
 			}
+		});
+	}
+
+	function syncMirrorUi() {
+		if (readerEl) {
+			readerEl.classList.toggle('is-mirrored', mirrorEnabled);
+		}
+		if (mirrorToggleBtn) {
+			mirrorToggleBtn.setAttribute('aria-pressed', mirrorEnabled ? 'true' : 'false');
+			var mLabel = mirrorToggleBtn.querySelector('[data-mirror-label]');
+			if (mLabel) {
+				mLabel.textContent = mirrorEnabled ? 'Cermin aktif' : 'Cermin mati';
+			}
+		}
+	}
+
+	syncMirrorUi();
+	if (mirrorToggleBtn) {
+		mirrorToggleBtn.addEventListener('click', function () {
+			mirrorEnabled = !mirrorEnabled;
+			syncMirrorUi();
 		});
 	}
 

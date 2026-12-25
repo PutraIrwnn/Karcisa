@@ -9,8 +9,8 @@ if ( ! class_exists('PureSvgQr', false))
 $this->load->view('layouts/stage_pass', array(
 	'pageTitle' => 'Pembayaran ' . (string) $charge['external_order_code'] . ': SyncPay',
 	'activeNav' => '',
-	'brandTitle' => 'SyncPay Gateway',
-	'brandSubtitle' => 'Sandbox pembayaran',
+	'brandTitle' => 'SyncPay',
+	'brandSubtitle' => 'Pembayaran online',
 	'scripts' => array('assets/js/order-pass.js'),
 	'renderContent' => function () use ($charge, $csrf_name, $csrf_hash, $error): string {
 		$channels = array(
@@ -43,7 +43,7 @@ $this->load->view('layouts/stage_pass', array(
 			<div class="order-head-row" style="margin-bottom: 0;">
 				<div>
 					<h1 class="page-title">Selesaikan pembayaran</h1>
-					<p class="page-lead">Pilih metode pembayaran sandbox di bawah lalu konfirmasi hasil transaksi.</p>
+					<p class="page-lead">Pilih metode pembayaran di bawah lalu konfirmasi untuk menerbitkan e-tiket Anda.</p>
 				</div>
 				<span class="status-label <?php echo htmlspecialchars($badge['cls'], ENT_QUOTES, 'UTF-8'); ?>">
 					<?php echo ts_icon($badge['icon'], 16); ?>
@@ -59,7 +59,13 @@ $this->load->view('layouts/stage_pass', array(
 			</div>
 		<?php endif; ?>
 
-		<div class="split-grid">
+		<div
+			class="split-grid"
+			data-pay-charge-id="<?php echo htmlspecialchars($chargeId, ENT_QUOTES, 'UTF-8'); ?>"
+			data-pay-status="<?php echo htmlspecialchars($chargeStatus, ENT_QUOTES, 'UTF-8'); ?>"
+			data-pay-poll-url="<?php echo htmlspecialchars(base_url('syncpay/pay/' . rawurlencode($chargeId) . '/status'), ENT_QUOTES, 'UTF-8'); ?>"
+			data-pay-return-url="<?php echo htmlspecialchars($safeReturnUrl, ENT_QUOTES, 'UTF-8'); ?>"
+		>
 			<section class="panel stack" aria-label="Metode dan instruksi pembayaran">
 				<?php if ($chargeStatus === 'PENDING'): ?>
 					<div class="section-header-row" style="margin-bottom: 0;">
@@ -92,7 +98,7 @@ $this->load->view('layouts/stage_pass', array(
 							<div class="qr-frame">
 								<?php echo PureSvgQr::render((string) $charge['qris_payload'], 200, 4); ?>
 							</div>
-							<figcaption class="qr-caption">Kode QRIS pembayaran (simulasi sandbox lokal)</figcaption>
+							<figcaption class="qr-caption">Pindai kode QRIS untuk menyelesaikan pembayaran</figcaption>
 						</figure>
 
 						<details class="payload-details">
@@ -104,7 +110,7 @@ $this->load->view('layouts/stage_pass', array(
 					<?php if ( ! empty($charge['va_number'])): ?>
 						<div class="va-box">
 							<div>
-								<span class="va-label">Nomor virtual account / akun (simulasi)</span>
+								<span class="va-label">Nomor virtual account / akun</span>
 								<span class="va-number"><?php echo htmlspecialchars((string) $charge['va_number'], ENT_QUOTES, 'UTF-8'); ?></span>
 							</div>
 							<button
@@ -121,15 +127,16 @@ $this->load->view('layouts/stage_pass', array(
 
 					<hr class="divider-line">
 
-					<form method="post" action="<?php echo htmlspecialchars($confirmUrl, ENT_QUOTES, 'UTF-8'); ?>" class="action-group">
-						<input type="hidden" name="<?php echo htmlspecialchars((string) $csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
-						<input type="hidden" name="channel" value="<?php echo htmlspecialchars((string) $charge['channel'], ENT_QUOTES, 'UTF-8'); ?>">
-						<button type="submit" name="outcome" value="PAID" class="btn btn-primary btn-block">Konfirmasi bayar</button>
-						<div class="action-row">
-							<button type="submit" name="outcome" value="FAILED" class="btn btn-secondary">Tandai gagal</button>
-							<button type="submit" name="outcome" value="EXPIRED" class="btn btn-danger-outline">Tandai kedaluwarsa</button>
+					<div class="pay-auto-box" role="status" aria-live="polite">
+						<div class="pay-auto-head">
+							<span class="pay-pulse-dot" aria-hidden="true"></span>
+							<strong>Sistem sedang memverifikasi pembayaran</strong>
 						</div>
-					</form>
+						<p class="pay-auto-note" data-pay-note>Pembayaran akan terkonfirmasi otomatis oleh sistem SyncPay tanpa perlu unggah bukti atau konfirmasi manual. Halaman ini akan mengalihkan Anda ke e-tiket secara otomatis.</p>
+						<noscript>
+							<a class="btn btn-secondary" href="<?php echo htmlspecialchars($safeReturnUrl, ENT_QUOTES, 'UTF-8'); ?>" style="margin-top: var(--space-2);">Periksa status pesanan</a>
+						</noscript>
+					</div>
 				<?php else: ?>
 					<div class="stack-sm">
 						<h2 class="section-title">Tagihan telah diproses</h2>
@@ -167,7 +174,7 @@ $this->load->view('layouts/stage_pass', array(
 				</dl>
 				<p class="hold-note" style="margin-top: var(--space-4);">
 					<?php echo ts_icon('shield', 16); ?>
-					<span>Konfirmasi mengirim webhook bertanda tangan HMAC ke layanan Core untuk menerbitkan tiket QR.</span>
+					<span>Konfirmasi akan memproses pembayaran Anda dan langsung menerbitkan e-tiket kode QR.</span>
 				</p>
 			</aside>
 		</div>

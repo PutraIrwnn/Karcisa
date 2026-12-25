@@ -345,7 +345,7 @@ if ($serverUp)
 	ts_assert(strpos($heldHtml, 'Sinkronkan status') !== false, 'Order Pass (HELD): includes Sinkronkan status button');
 	ts_assert(strpos($heldHtml, '/assets/js/order-pass.js') !== false, 'Order Pass (HELD): loads order-pass.js');
 
-	// 4. GET /syncpay/pay/{charge_id} — QRIS SVG, countdown, channel tabs, Konfirmasi bayar
+	// 4. GET /syncpay/pay/{charge_id} — QRIS SVG, countdown, channel tabs, automatic backend verification
 	$payResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId), array(), '', $jar);
 	ts_assert_eq(200, $payResp['status'], 'SyncPay: GET /syncpay/pay/{charge_id} returns 200');
 	$payHtml = $payResp['body'];
@@ -356,9 +356,15 @@ if ($serverUp)
 	ts_assert(strpos($payHtml, 'QRIS (Dipilih)') !== false, 'SyncPay: marks active QRIS channel');
 	ts_assert(strpos($payHtml, 'VA BCA') !== false && strpos($payHtml, 'VA Mandiri') !== false && strpos($payHtml, 'E-Wallet') !== false, 'SyncPay: renders all channel tabs');
 	ts_assert(strpos($payHtml, 'action="switch_channel"') !== false || strpos($payHtml, 'value="switch_channel"') !== false, 'SyncPay: preserves switch_channel action');
-	ts_assert(strpos($payHtml, 'Konfirmasi bayar') !== false && strpos($payHtml, 'value="PAID"') !== false, 'SyncPay: renders Konfirmasi bayar primary button');
-	ts_assert(strpos($payHtml, 'value="FAILED"') !== false && strpos($payHtml, 'value="EXPIRED"') !== false, 'SyncPay: preserves FAILED and EXPIRED buttons');
+	ts_assert(strpos($payHtml, 'Konfirmasi bayar') === false && strpos($payHtml, 'value="PAID"') === false && strpos($payHtml, 'value="FAILED"') === false && strpos($payHtml, 'value="EXPIRED"') === false, 'SyncPay: omits manual PAID/FAILED/EXPIRED buyer buttons');
+	ts_assert(strpos($payHtml, 'data-pay-poll-url=') !== false && strpos($payHtml, 'pay-auto-box') !== false, 'SyncPay: renders auto-settlement poll card');
 	ts_assert(strpos($payHtml, 'qr-frame') !== false && strpos($payHtml, 'crispEdges') !== false, 'SyncPay: renders pure-SVG QRIS inside white quiet-zone wrapper');
+
+	// Poll /syncpay/pay/{charge_id}/status immediately -> PENDING before auto-settle delay
+	$pollPendingResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/status', array('Accept' => 'application/json'));
+	ts_assert_eq(200, $pollPendingResp['status'], 'SyncPay: status poll returns 200');
+	ts_assert_eq('PENDING', (string) ($pollPendingResp['json']['charge']['status'] ?? ''), 'SyncPay: initial poll stays PENDING during verify window');
+	ts_assert((int) ($pollPendingResp['json']['remaining_verify_seconds'] ?? 0) >= 1, 'SyncPay: initial poll reports remaining verification seconds');
 
 	// Switch to VA_BCA and verify UI updates cleanly
 	$payJar = array_merge($jar, t6_extract_cookies($payResp['headers']));
@@ -378,19 +384,16 @@ if ($serverUp)
 	$payVaResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId), array(), '', $payJar);
 	ts_assert(strpos($payVaResp['body'], 'VA BCA (Dipilih)') !== false && strpos($payVaResp['body'], '88010') !== false, 'SyncPay: VA_BCA tab active and displays VA number');
 
-	// Confirm payment PAID via form POST
-	$paidPostResp = t6_http(
-		'POST',
-		$baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/confirm',
-		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
-		http_build_query(array(
-			'tiketsync_csrf' => t6_extract_csrf($payVaResp['body']),
-			'channel' => 'VA_BCA',
-			'outcome' => 'PAID',
-		)),
-		$payJar
-	);
-	ts_assert_eq(200, $paidPostResp['status'], 'SyncPay: confirm PAID returns 200');
+	// Backdate charge created_at by 10s to verify automatic backend system settlement on GET /syncpay/pay/{charge_id}/status
+	$backdateStmt = $mysqli->prepare('UPDATE syncpay_charges SET created_at = DATE_SUB(NOW(), INTERVAL 10 SECOND) WHERE charge_id = ?');
+	$backdateStmt->bind_param('s', $chargeId);
+	$backdateStmt->execute();
+	$backdateStmt->close();
+
+	$autoSettledResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/status', array('Accept' => 'application/json'));
+	ts_assert_eq(200, $autoSettledResp['status'], 'SyncPay: auto-settle status poll returns 200');
+	ts_assert_eq('PAID', (string) ($autoSettledResp['json']['charge']['status'] ?? ''), 'SyncPay: system auto-settles PENDING -> PAID after verify window');
+	ts_assert(strpos((string) ($autoSettledResp['json']['redirect_url'] ?? ''), '/order/' . $orderCode) !== false, 'SyncPay: auto-settle returns order pass redirect_url');
 
 	// Verify SyncPay finalized view rejects unsafe external return_url
 	$stmtEvil = $mysqli->prepare('UPDATE syncpay_charges SET return_url = ? WHERE charge_id = ?');
@@ -414,6 +417,49 @@ if ($serverUp)
 	ts_assert(strpos($passHtml, 'ticket-tear') !== false && strpos($passHtml, 'qr-frame') !== false, 'Order Pass (PAID): includes perforated tear-line and white QR quiet-zone wrapper');
 	ts_assert(strpos($passHtml, '/order/' . $orderCode . '/reconcile') !== false, 'Order Pass (PAID): preserves reconcile POST form');
 	ts_assert(strpos($passHtml, 'Tiket #1') !== false && strpos($passHtml, 'Tiket #2') !== false, 'Order Pass (PAID): labels tickets #1 and #2');
+
+	// 6. Returning buyer: GET / shows shortcut banner & GET /tiket-saya lists order via cookie
+	$homeWithCookie = t6_http('GET', $baseUrl . '/', array(), '', $jar);
+	ts_assert_eq(200, $homeWithCookie['status'], 'Catalog with cookie: returns 200');
+	ts_assert(strpos($homeWithCookie['body'], 'Buka E-Ticket QR') !== false && strpos($homeWithCookie['body'], $orderCode) !== false, 'Catalog with cookie: renders active E-Ticket shortcut banner');
+	ts_assert(strpos($homeWithCookie['body'], '/tiket-saya') !== false, 'Catalog navbar: links to /tiket-saya');
+
+	$myTicketsCookie = t6_http('GET', $baseUrl . '/tiket-saya', array(), '', $jar);
+	ts_assert_eq(200, $myTicketsCookie['status'], 'My Tickets (cookie): GET /tiket-saya returns 200');
+	t6_assert_offline_and_clean($myTicketsCookie['body'], 'My Tickets', $baseUrl);
+	ts_assert(strpos($myTicketsCookie['body'], $orderCode) !== false && strpos($myTicketsCookie['body'], 'Buka E-Ticket QR') !== false, 'My Tickets (cookie): lists saved order with E-Ticket link');
+
+	// Device switch / cleared cookies fallback: POST /tiket-saya lookup by order_code + buyer_email
+	$lookupBlank = t6_http('GET', $baseUrl . '/tiket-saya');
+	$lookupJar = t6_extract_cookies($lookupBlank['headers']);
+	$lookupCsrf = t6_extract_csrf($lookupBlank['body']);
+	$lookupWrong = t6_http(
+		'POST',
+		$baseUrl . '/tiket-saya',
+		array('Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $lookupCsrf,
+			'order_code' => $orderCode,
+			'buyer_email' => 'wrong@kampus.example',
+		)),
+		$lookupJar
+	);
+	ts_assert_eq(404, $lookupWrong['status'], 'My Tickets lookup: rejects mismatched email with 404');
+
+	$lookupOk = t6_http(
+		'POST',
+		$baseUrl . '/tiket-saya',
+		array('Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => t6_extract_csrf($lookupWrong['body']),
+			'order_code' => $orderCode,
+			'buyer_email' => 'alya@kampus.example',
+		)),
+		array_merge($lookupJar, t6_extract_cookies($lookupWrong['headers']))
+	);
+	ts_assert(in_array($lookupOk['status'], array(302, 303, 307), true), 'My Tickets lookup: valid order_code + email redirects to /order/{code}');
+	$restoredJar = t6_extract_cookies($lookupOk['headers']);
+	ts_assert( ! empty($restoredJar['ts_order_' . $orderCode]), 'My Tickets lookup: restores HttpOnly order access cookie');
 }
 
 if (is_resource($proc))

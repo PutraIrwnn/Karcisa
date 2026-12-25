@@ -237,10 +237,86 @@
 		}
 	}
 
+	function initPayStatusPoller() {
+		var root = document.querySelector('[data-pay-poll-url][data-pay-status]');
+		if (!root) {
+			return;
+		}
+
+		var status = root.getAttribute('data-pay-status') || '';
+		if (status !== 'PENDING') {
+			return;
+		}
+
+		var pollUrl = root.getAttribute('data-pay-poll-url') || '';
+		var returnUrl = root.getAttribute('data-pay-return-url') || '';
+		var noteEl = root.querySelector('[data-pay-note]');
+		var timer = null;
+		var inFlight = false;
+		var stopped = false;
+
+		function stopPayPoll() {
+			stopped = true;
+			if (timer !== null) {
+				window.clearInterval(timer);
+				timer = null;
+			}
+		}
+
+		function pollPayment() {
+			if (stopped || inFlight || !pollUrl) {
+				return;
+			}
+			inFlight = true;
+			fetch(pollUrl, {
+				method: 'GET',
+				credentials: 'same-origin',
+				headers: { Accept: 'application/json' },
+				cache: 'no-store'
+			})
+				.then(function (resp) {
+					if (!resp.ok) {
+						throw new Error('HTTP ' + resp.status);
+					}
+					return resp.json();
+				})
+				.then(function (data) {
+					if (!data || !data.charge || typeof data.charge.status !== 'string') {
+						return;
+					}
+					var nextStatus = data.charge.status;
+					if (nextStatus !== 'PENDING') {
+						stopPayPoll();
+						if (noteEl) {
+							noteEl.textContent = nextStatus === 'PAID'
+								? 'Pembayaran diterima oleh sistem. Mengalihkan ke halaman e-tiket...'
+								: 'Status pembayaran diperbarui (' + nextStatus + '). Mengalihkan...';
+						}
+						window.location.assign(data.redirect_url || returnUrl);
+						return;
+					}
+					var rem = typeof data.remaining_verify_seconds === 'number' ? data.remaining_verify_seconds : 0;
+					if (noteEl && rem > 0) {
+						noteEl.textContent = 'Sistem SyncPay sedang memverifikasi transaksi Anda (perkiraan ' + rem + ' detik)...';
+					}
+				})
+				.catch(function () {
+					// Keep silent on transient network error and retry on next tick
+				})
+				.finally(function () {
+					inFlight = false;
+				});
+		}
+
+		timer = window.setInterval(pollPayment, POLL_INTERVAL_MS);
+		window.addEventListener('beforeunload', stopPayPoll);
+	}
+
 	function init() {
 		initCountdowns();
 		initCopyButtons();
 		initOrderPoller();
+		initPayStatusPoller();
 	}
 
 	if (document.readyState === 'loading') {

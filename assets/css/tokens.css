@@ -86,11 +86,13 @@
 	--btn-min-height: 44px;
 	--input-min-height: 48px;
 	--header-height: 60px;
-	--container-max: 1040px;
+	--container-max: 1140px;
 	--container-narrow: 760px;
-	--notch-size: 16px;
+	--notch-size: 18px;
 	--qr-padding: 16px;
-	--shadow-card: 0 1px 2px rgba(17, 19, 24, 0.05);
+	--shadow-card: 0 2px 6px rgba(17, 19, 24, 0.04), 0 8px 24px rgba(17, 19, 24, 0.05);
+	--shadow-card-hover: 0 4px 12px rgba(17, 19, 24, 0.07), 0 16px 36px rgba(17, 19, 24, 0.09);
+	--shadow-hero: 0 16px 40px rgba(11, 17, 26, 0.18);
 	--focus-ring: 0 0 0 3px #FFFFFF, 0 0 0 5px #1D4ED8;
 }
 
@@ -111,45 +113,50 @@
 	--qr-canvas-bg: #FFFFFF;
 }
 
-/* Mission Control (Dark) — reused by Task 7 Gate Scanner, Admin, SyncPay Console & X-Ray */
+/* Unified Light Modern surface (Concept A) — shared across Buyer, X-Ray, Login, Admin & Gate */
 [data-surface="mission-control"] {
-	color-scheme: dark;
-	--color-bg: #0B0F19;
-	--color-surface: #111827;
-	--color-surface-subtle: #1A2233;
-	--color-border: #1F2937;
-	--color-border-strong: #4B5563;
-	--color-text: #F8FAFC;
-	--color-text-muted: #94A3B8;
+	color-scheme: light;
+	--color-bg: #F8F7F4;
+	--color-surface: #FFFFFF;
+	--color-surface-subtle: #F1EFEA;
+	--color-border: #E4E2DC;
+	--color-border-strong: #868A94;
+	--color-text: #111318;
+	--color-text-muted: #525866;
 
-	--color-primary: #06B6D4;
-	--color-primary-hover: #22D3EE;
-	--color-primary-text: #0F172A;
-	--color-primary-soft: rgba(6, 182, 212, 0.14);
-	--color-primary-soft-text: #67E8F9;
+	--color-primary: #2563EB;
+	--color-primary-hover: #1D4ED8;
+	--color-primary-text: #FFFFFF;
+	--color-primary-soft: #EFF6FF;
+	--color-primary-soft-text: #1E40AF;
 
-	--color-webhook: #F59E0B;
-	--color-webhook-bg: rgba(245, 158, 11, 0.16);
-	--color-webhook-text: #FCD34D;
+	--color-webhook: #D97706;
+	--color-webhook-bg: #FEF3C7;
+	--color-webhook-text: #92400E;
 
-	--color-outbox: #8B5CF6;
-	--color-outbox-bg: rgba(139, 92, 246, 0.18);
-	--color-outbox-text: #C4B5FD;
+	--color-outbox: #7C3AED;
+	--color-outbox-bg: #F3E8FF;
+	--color-outbox-text: #5B21B6;
 
-	--color-valid: #10B981;
-	--color-valid-bg: rgba(16, 185, 129, 0.16);
-	--color-valid-text: #6EE7B7;
+	--color-valid: #16A34A;
+	--color-valid-bg: #DCFCE7;
+	--color-valid-text: #166534;
 
-	--color-invalid: #EF4444;
-	--color-invalid-hover: #DC2626;
-	--color-invalid-bg: rgba(239, 68, 68, 0.18);
-	--color-invalid-text: #FCA5A5;
+	--color-invalid: #DC2626;
+	--color-invalid-hover: #B91C1C;
+	--color-invalid-bg: #FEE2E2;
+	--color-invalid-text: #991B1B;
 
-	--color-neutral-bg: #1F2937;
-	--color-neutral-text: #CBD5E1;
+	--color-neutral-bg: #ECEAE4;
+	--color-neutral-text: #374151;
 
 	--qr-canvas-bg: #FFFFFF;
-	--qr-canvas-border: #334155;
-	--shadow-card: none;
-	--focus-ring: 0 0 0 2px #0B0F19, 0 0 0 4px #22D3EE;
+	--qr-canvas-border: #D4D1C8;
+	--shadow-card: 0 2px 6px rgba(17, 19, 24, 0.04), 0 8px 24px rgba(17, 19, 24, 0.05);
+	--focus-ring: 0 0 0 3px #FFFFFF, 0 0 0 5px #1D4ED8;
+
+	/* Embedded EAI telemetry pipe canvas tokens (#0B0F19 obsidian stage + #06B6D4 / #8B5CF6 wires) */
+	--xray-canvas-bg: #0B0F19;
+	--xray-canvas-accent: #06B6D4;
+	--xray-canvas-outbox: #8B5CF6;
 }

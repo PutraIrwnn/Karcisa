@@ -459,6 +459,88 @@ class SyncPayEngine
 	}
 
 	/**
+	 * Backend auto-settlement evaluator called by Syncpay::pay_status().
+	 * Expires charges past expires_at, or settles PENDING charges to PAID once elapsed >= $delaySeconds.
+	 */
+	public function autoSettleIfReady(string $chargeId, int $delaySeconds = 5): array
+	{
+		$cleanId = strtolower(trim($chargeId));
+		if (preg_match('/^[a-f0-9]{32}$/', $cleanId) !== 1)
+		{
+			return array(
+				'ok' => false,
+				'http_status' => 404,
+				'charge' => null,
+				'remaining_verify_seconds' => 0,
+				'error' => 'charge_not_found',
+			);
+		}
+
+		$charge = $this->model->getChargeById($cleanId);
+		if ($charge === null)
+		{
+			return array(
+				'ok' => false,
+				'http_status' => 404,
+				'charge' => null,
+				'remaining_verify_seconds' => 0,
+				'error' => 'charge_not_found',
+			);
+		}
+
+		if ($charge['status'] !== 'PENDING')
+		{
+			return array(
+				'ok' => true,
+				'http_status' => 200,
+				'charge' => $this->formatChargeResponse($charge),
+				'remaining_verify_seconds' => 0,
+				'error' => null,
+			);
+		}
+
+		$nowTs = time();
+		$nowSql = date('Y-m-d H:i:s', $nowTs);
+		if ((string) $charge['expires_at'] <= $nowSql)
+		{
+			$res = $this->confirmCharge($cleanId, 'EXPIRED', (string) $charge['correlation_id']);
+			$fresh = $this->model->getChargeById($cleanId);
+			return array(
+				'ok' => true,
+				'http_status' => 200,
+				'charge' => $fresh !== null ? $this->formatChargeResponse($fresh) : ($res['charge'] ?? $this->formatChargeResponse($charge)),
+				'remaining_verify_seconds' => 0,
+				'error' => null,
+			);
+		}
+
+		$effectiveDelay = max(1, $delaySeconds);
+		$createdTs = strtotime((string) ($charge['created_at'] ?? ''));
+		$elapsed = ($createdTs !== false) ? max(0, $nowTs - $createdTs) : $effectiveDelay;
+
+		if ($elapsed >= $effectiveDelay)
+		{
+			$res = $this->confirmCharge($cleanId, 'PAID', (string) $charge['correlation_id']);
+			$fresh = $this->model->getChargeById($cleanId);
+			return array(
+				'ok' => true,
+				'http_status' => 200,
+				'charge' => $fresh !== null ? $this->formatChargeResponse($fresh) : ($res['charge'] ?? $this->formatChargeResponse($charge)),
+				'remaining_verify_seconds' => 0,
+				'error' => null,
+			);
+		}
+
+		return array(
+			'ok' => true,
+			'http_status' => 200,
+			'charge' => $this->formatChargeResponse($charge),
+			'remaining_verify_seconds' => max(1, $effectiveDelay - $elapsed),
+			'error' => null,
+		);
+	}
+
+	/**
 	 * Sign and dispatch a SyncPay -> Core webhook, persisting delivery telemetry in syncpay_webhook_deliveries.
 	 */
 	public function dispatchWebhook(array $charge, string $eventType, bool $tamperSignature = false, int $attempt = 1): array

@@ -144,6 +144,39 @@ class Syncpay extends MY_Controller
 	}
 
 	/**
+	 * GET /syncpay/pay/{charge_id}/status — Backend auto-settlement & status poller JSON.
+	 */
+	public function pay_status(string $chargeId = ''): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'GET')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		$delaySeconds = (int) tiketsync_config('SYNCPAY_AUTO_SETTLE_SECONDS', 5);
+		$res = $this->engine->autoSettleIfReady($chargeId, max(1, $delaySeconds));
+		if ( ! $res['ok'] || ! is_array($res['charge']))
+		{
+			$this->jsonResponse((int) $res['http_status'], array('ok' => false, 'error' => (string) ($res['error'] ?? 'charge_not_found')));
+			return;
+		}
+
+		$charge = $res['charge'];
+		$redirectUrl = $this->resolveSafeReturnUrl(
+			(string) ($charge['return_url'] ?? ''),
+			(string) ($charge['external_order_code'] ?? '')
+		);
+
+		$this->jsonResponse(200, array(
+			'ok' => true,
+			'charge' => $charge,
+			'remaining_verify_seconds' => (int) ($res['remaining_verify_seconds'] ?? 0),
+			'redirect_url' => $redirectUrl,
+		));
+	}
+
+	/**
 	 * POST /syncpay/pay/{charge_id}/confirm — Switch channel or confirm PAID/FAILED/EXPIRED.
 	 */
 	public function confirm(string $chargeId = ''): void

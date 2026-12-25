@@ -138,7 +138,7 @@ class GateCheckInModule
 		// 4. Reject WRONG_EVENT scans
 		if ($eventRefSelected === '' || $actualEventRef !== $eventRefSelected)
 		{
-			$msg = 'Tiket tidak sesuai untuk acara ini (' . $ticket['event_title_snapshot'] . ').';
+			$msg = 'Tiket ini terdaftar untuk acara "' . $ticket['event_title_snapshot'] . '", sedangkan pemindai sedang memilih acara "' . $eventRefSelected . '".';
 			return $this->finalizeScan(
 				false,
 				409,

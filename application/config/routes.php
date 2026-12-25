@@ -2,6 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 $route['default_controller'] = 'catalog';
+$route['tiket-saya'] = 'orders/my_tickets';
 $route['event/(:any)'] = 'catalog/event/$1';
 $route['checkout'] = 'catalog/checkout';
 $route['order/(:any)/status'] = 'orders/status/$1';
@@ -12,6 +13,7 @@ $route['order/(:any)'] = 'orders/show/$1';
 $route['syncpay/api/v1/charges/(:any)'] = 'syncpay/api_get_charge/$1';
 $route['syncpay/api/v1/charges'] = 'syncpay/api_create_charge';
 $route['syncpay/pay/(:any)/confirm'] = 'syncpay/confirm/$1';
+$route['syncpay/pay/(:any)/status'] = 'syncpay/pay_status/$1';
 $route['syncpay/pay/(:any)'] = 'syncpay/pay/$1';
 $route['syncpay/console/resend/(:any)'] = 'syncpay/console_resend/$1';
 $route['syncpay/console/tamper/(:any)'] = 'syncpay/console_tamper/$1';
@@ -33,7 +35,9 @@ $route['gate/api/v1/checkin'] = 'gate/api_checkin';
 $route['gate/outbox/dispatch'] = 'gate/outbox_dispatch';
 $route['gate/scanner'] = 'gate/scanner';
 
-// Mission Control: Staff Auth, Admin CRUD & Mailbox
+// Mission Control: Staff Auth, Admin CRUD & Mailbox (accessible via /panel or /auth/login)
+$route['panel/xray'] = 'xray/index';
+$route['panel'] = 'auth/login';
 $route['auth/login'] = 'auth/login';
 $route['auth/logout'] = 'auth/logout';
 $route['admin/events/create'] = 'admin/events_create';
