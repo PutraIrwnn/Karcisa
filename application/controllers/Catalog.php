@@ -237,6 +237,8 @@ class Catalog extends MY_Controller
 				return 'Tier tiket tidak ditemukan.';
 			case 'event_not_published':
 				return 'Acara ini tidak sedang dibuka untuk pemesanan.';
+			case 'order_no_longer_held':
+				return 'Waktu tahan kuota telah berakhir sebelum tagihan selesai dibuat. Silakan ulangi pemesanan.';
 			default:
 				return 'Pembuatan tagihan pembayaran gagal. Kuota Anda telah dikembalikan, silakan coba lagi.';
 		}

@@ -1,0 +1,155 @@
+/*
+ * TiketSync 3-Layer Design Token Architecture
+ * Layer 1: Primitive scales (palette, 4px spacing grid, typography, radius, motion)
+ * Layer 2: Semantic tokens (Stage Pass light default + Mission Control dark surface)
+ * Layer 3: Component tokens (tap targets, layout widths, ticket notches, QR frame)
+ * Zero external CDN dependencies — system font stacks ensure offline parity.
+ */
+
+:root {
+	/* Layer 1: Primitives */
+	--font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+	--text-xs: 0.75rem;      /* 12px */
+	--text-sm: 0.875rem;     /* 14px */
+	--text-base: 1rem;       /* 16px */
+	--text-lg: 1.125rem;     /* 18px */
+	--text-xl: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+	--text-2xl: clamp(1.5rem, 1.2rem + 1.1vw, 2rem);
+	--text-3xl: clamp(1.75rem, 1.35rem + 1.5vw, 2.375rem);
+
+	--leading-tight: 1.2;
+	--leading-snug: 1.35;
+	--leading-base: 1.55;
+
+	/* 4px spacing grid */
+	--space-1: 4px;
+	--space-2: 8px;
+	--space-3: 12px;
+	--space-4: 16px;
+	--space-5: 20px;
+	--space-6: 24px;
+	--space-8: 32px;
+	--space-10: 40px;
+	--space-12: 48px;
+	--space-16: 64px;
+
+	--radius-xs: 4px;
+	--radius-sm: 8px;
+	--radius-md: 12px;
+	--radius-lg: 16px;
+
+	--duration-fast: 120ms;
+	--duration-base: 180ms;
+	--ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+	/* Layer 2: Stage Pass (Light) — default surface */
+	--color-bg: #F8F7F4;
+	--color-surface: #FFFFFF;
+	--color-surface-subtle: #F1EFEA;
+	--color-border: #E4E2DC;
+	--color-border-strong: #868A94;
+	--color-text: #111318;
+	--color-text-muted: #525866;
+
+	--color-primary: #2563EB;
+	--color-primary-hover: #1D4ED8;
+	--color-primary-text: #FFFFFF;
+	--color-primary-soft: #EFF6FF;
+	--color-primary-soft-text: #1E40AF;
+
+	--color-webhook: #D97706;
+	--color-webhook-bg: #FEF3C7;
+	--color-webhook-text: #92400E;
+
+	--color-outbox: #7C3AED;
+	--color-outbox-bg: #F3E8FF;
+	--color-outbox-text: #5B21B6;
+
+	--color-valid: #16A34A;
+	--color-valid-bg: #DCFCE7;
+	--color-valid-text: #166534;
+
+	--color-invalid: #DC2626;
+	--color-invalid-hover: #B91C1C;
+	--color-invalid-bg: #FEE2E2;
+	--color-invalid-text: #991B1B;
+
+	--color-neutral-bg: #ECEAE4;
+	--color-neutral-text: #374151;
+
+	--qr-canvas-bg: #FFFFFF;
+	--qr-canvas-border: #D4D1C8;
+
+	/* Layer 3: Component tokens */
+	--btn-min-height: 44px;
+	--input-min-height: 48px;
+	--header-height: 60px;
+	--container-max: 1040px;
+	--container-narrow: 760px;
+	--notch-size: 16px;
+	--qr-padding: 16px;
+	--shadow-card: 0 1px 2px rgba(17, 19, 24, 0.05);
+	--focus-ring: 0 0 0 3px #FFFFFF, 0 0 0 5px #1D4ED8;
+}
+
+/* Explicit Stage Pass surface selector */
+[data-surface="stage-pass"] {
+	color-scheme: light;
+	--color-bg: #F8F7F4;
+	--color-surface: #FFFFFF;
+	--color-surface-subtle: #F1EFEA;
+	--color-border: #E4E2DC;
+	--color-border-strong: #868A94;
+	--color-text: #111318;
+	--color-text-muted: #525866;
+	--color-primary: #2563EB;
+	--color-webhook: #D97706;
+	--color-valid: #16A34A;
+	--color-invalid: #DC2626;
+	--qr-canvas-bg: #FFFFFF;
+}
+
+/* Mission Control (Dark) — reused by Task 7 Gate Scanner, Admin, SyncPay Console & X-Ray */
+[data-surface="mission-control"] {
+	color-scheme: dark;
+	--color-bg: #0B0F19;
+	--color-surface: #111827;
+	--color-surface-subtle: #1A2233;
+	--color-border: #1F2937;
+	--color-border-strong: #4B5563;
+	--color-text: #F8FAFC;
+	--color-text-muted: #94A3B8;
+
+	--color-primary: #06B6D4;
+	--color-primary-hover: #22D3EE;
+	--color-primary-text: #0F172A;
+	--color-primary-soft: rgba(6, 182, 212, 0.14);
+	--color-primary-soft-text: #67E8F9;
+
+	--color-webhook: #F59E0B;
+	--color-webhook-bg: rgba(245, 158, 11, 0.16);
+	--color-webhook-text: #FCD34D;
+
+	--color-outbox: #8B5CF6;
+	--color-outbox-bg: rgba(139, 92, 246, 0.18);
+	--color-outbox-text: #C4B5FD;
+
+	--color-valid: #10B981;
+	--color-valid-bg: rgba(16, 185, 129, 0.16);
+	--color-valid-text: #6EE7B7;
+
+	--color-invalid: #EF4444;
+	--color-invalid-hover: #DC2626;
+	--color-invalid-bg: rgba(239, 68, 68, 0.18);
+	--color-invalid-text: #FCA5A5;
+
+	--color-neutral-bg: #1F2937;
+	--color-neutral-text: #CBD5E1;
+
+	--qr-canvas-bg: #FFFFFF;
+	--qr-canvas-border: #334155;
+	--shadow-card: none;
+	--focus-ring: 0 0 0 2px #0B0F19, 0 0 0 4px #22D3EE;
+}

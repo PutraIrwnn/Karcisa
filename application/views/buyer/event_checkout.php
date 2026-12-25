@@ -1,55 +1,197 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
-?><!DOCTYPE html>
-<html lang="id">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title><?php echo htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8'); ?> — TiketSync</title>
-</head>
-<body>
-	<p><a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">Kembali ke katalog</a></p>
-	<h1><?php echo htmlspecialchars($event['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
-	<p><?php echo htmlspecialchars($event['venue'], ENT_QUOTES, 'UTF-8'); ?> &middot; <?php echo htmlspecialchars($event['event_date'], ENT_QUOTES, 'UTF-8'); ?></p>
-	<p><?php echo htmlspecialchars($event['description'], ENT_QUOTES, 'UTF-8'); ?></p>
 
-	<?php if ( ! empty($error)): ?>
-		<p role="alert"><?php echo htmlspecialchars($error, ENT_QUOTES, 'UTF-8'); ?></p>
-	<?php endif; ?>
+$this->load->view('layouts/stage_pass', array(
+	'pageTitle' => (string) $event['title'] . ': TiketSync',
+	'activeNav' => '',
+	'scripts' => array('assets/js/checkout.js'),
+	'renderContent' => function () use ($event, $csrf_name, $csrf_hash, $error): string {
+		$tiers = (isset($event['tiers']) && is_array($event['tiers'])) ? $event['tiers'] : array();
+		$selectedTier = null;
+		foreach ($tiers as $t)
+		{
+			if ((int) $t['available_quota'] > 0)
+			{
+				$selectedTier = $t;
+				break;
+			}
+		}
+		$hasAvailable = ($selectedTier !== null);
+		$initialPrice = $hasAvailable ? (int) $selectedTier['price_idr'] : 0;
+		$initialTierName = $hasAvailable ? (string) $selectedTier['name'] : 'Habis';
+		$holdMinutes = function_exists('tiketsync_config') ? (int) tiketsync_config('HOLD_TTL_MINUTES', 10) : 10;
+		$channels = array(
+			'QRIS' => 'QRIS',
+			'VA_BCA' => 'VA BCA',
+			'VA_MANDIRI' => 'VA Mandiri',
+			'EWALLET' => 'E-Wallet',
+		);
+		ob_start();
+		?>
+		<a class="back-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">
+			<?php echo ts_icon('arrow-left', 16); ?>
+			<span>Kembali ke katalog</span>
+		</a>
 
-	<form method="post" action="<?php echo htmlspecialchars(base_url('checkout'), ENT_QUOTES, 'UTF-8'); ?>">
-		<input type="hidden" name="<?php echo htmlspecialchars($csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
-		<input type="hidden" name="event_id" value="<?php echo (int) $event['id']; ?>">
+		<div class="page-head">
+			<h1 class="page-title"><?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?></h1>
+			<ul class="meta-list">
+				<li class="meta-item">
+					<?php echo ts_icon('calendar', 16); ?>
+					<span><?php echo htmlspecialchars(ts_format_datetime_id((string) $event['event_date']), ENT_QUOTES, 'UTF-8'); ?></span>
+				</li>
+				<li class="meta-item">
+					<?php echo ts_icon('pin', 16); ?>
+					<span><?php echo htmlspecialchars((string) $event['venue'], ENT_QUOTES, 'UTF-8'); ?></span>
+				</li>
+			</ul>
+			<?php if ( ! empty($event['description'])): ?>
+				<p class="page-lead" style="margin-top: var(--space-3);"><?php echo htmlspecialchars((string) $event['description'], ENT_QUOTES, 'UTF-8'); ?></p>
+			<?php endif; ?>
+		</div>
 
-		<fieldset>
-			<legend>Pilih tier tiket</legend>
-			<?php foreach ($event['tiers'] as $idx => $tier): ?>
-				<label>
-					<input type="radio" name="tier_id" value="<?php echo (int) $tier['id']; ?>" <?php echo $idx === 0 ? 'checked' : ''; ?>>
-					<?php echo htmlspecialchars($tier['name'], ENT_QUOTES, 'UTF-8'); ?>
-					— Rp <?php echo number_format((int) $tier['price_idr'], 0, ',', '.'); ?>
-					(Sisa <?php echo (int) $tier['available_quota']; ?>)
-				</label><br>
-			<?php endforeach; ?>
-		</fieldset>
+		<?php if ( ! empty($error)): ?>
+			<div class="alert alert-error" role="alert">
+				<?php echo ts_icon('alert', 18); ?>
+				<span><?php echo htmlspecialchars((string) $error, ENT_QUOTES, 'UTF-8'); ?></span>
+			</div>
+		<?php endif; ?>
 
-		<p>
-			<label for="qty">Jumlah tiket (maks. 4)</label><br>
-			<input id="qty" type="number" name="qty" min="1" max="4" value="1" required>
-		</p>
-		<p>
-			<label for="buyer_name">Nama lengkap</label><br>
-			<input id="buyer_name" type="text" name="buyer_name" maxlength="120" required>
-		</p>
-		<p>
-			<label for="buyer_email">Email</label><br>
-			<input id="buyer_email" type="email" name="buyer_email" maxlength="160" required>
-		</p>
-		<p>
-			<label for="buyer_phone">Nomor WhatsApp (opsional)</label><br>
-			<input id="buyer_phone" type="text" name="buyer_phone" maxlength="32">
-		</p>
-		<button type="submit">Pesan dan tahan kuota</button>
-	</form>
-</body>
-</html>
+		<?php if ( ! $hasAvailable): ?>
+			<div class="alert alert-neutral" role="status">
+				<?php echo ts_icon('alert', 18); ?>
+				<span>Semua kategori tiket untuk acara ini telah habis. Anda dapat kembali ke katalog untuk melihat acara lain.</span>
+			</div>
+		<?php endif; ?>
+
+		<form method="post" action="<?php echo htmlspecialchars(base_url('checkout'), ENT_QUOTES, 'UTF-8'); ?>" data-checkout-form>
+			<input type="hidden" name="<?php echo htmlspecialchars((string) $csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
+			<input type="hidden" name="event_id" value="<?php echo (int) $event['id']; ?>">
+
+			<div class="split-grid">
+				<div class="stack">
+					<section class="panel">
+						<fieldset class="form-fieldset">
+							<legend class="form-legend">Pilih kategori tiket</legend>
+							<div class="tier-options">
+								<?php foreach ($tiers as $tier): ?>
+									<?php
+									$avail = max(0, (int) $tier['available_quota']);
+									$isDisabled = ($avail <= 0);
+									$isChecked = ($hasAvailable && (int) $selectedTier['id'] === (int) $tier['id']);
+									?>
+									<label class="tier-option<?php echo $isDisabled ? ' is-disabled' : ''; ?><?php echo $isChecked ? ' is-selected' : ''; ?>">
+										<input
+											type="radio"
+											name="tier_id"
+											value="<?php echo (int) $tier['id']; ?>"
+											data-price="<?php echo (int) $tier['price_idr']; ?>"
+											data-available="<?php echo $avail; ?>"
+											data-tier-name="<?php echo htmlspecialchars((string) $tier['name'], ENT_QUOTES, 'UTF-8'); ?>"
+											<?php echo $isChecked ? 'checked' : ''; ?>
+											<?php echo $isDisabled ? 'disabled' : ''; ?>
+										>
+										<span class="tier-option-body">
+											<span class="tier-option-name"><?php echo htmlspecialchars((string) $tier['name'], ENT_QUOTES, 'UTF-8'); ?></span>
+											<span class="tier-option-meta">
+												<span class="tier-option-price"><?php echo htmlspecialchars(ts_format_idr((int) $tier['price_idr']), ENT_QUOTES, 'UTF-8'); ?></span>
+												<span class="tier-option-quota"><?php echo $isDisabled ? 'Habis' : ('Sisa ' . $avail); ?></span>
+											</span>
+										</span>
+									</label>
+								<?php endforeach; ?>
+							</div>
+						</fieldset>
+
+						<hr class="divider-line" style="margin-block: var(--space-5);">
+
+						<div class="field">
+							<label class="field-label" for="qty">Jumlah tiket</label>
+							<div class="qty-row">
+								<div class="qty-stepper" role="group" aria-label="Pengatur jumlah tiket">
+									<button type="button" class="qty-btn" data-qty-step="-1" aria-label="Kurangi jumlah tiket">-</button>
+									<input id="qty" class="qty-input" type="number" name="qty" min="1" max="4" value="1" inputmode="numeric" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+									<button type="button" class="qty-btn" data-qty-step="1" aria-label="Tambah jumlah tiket">+</button>
+								</div>
+								<span class="qty-limit-note">Maks. 4 tiket per pesanan</span>
+							</div>
+						</div>
+					</section>
+
+					<section class="panel">
+						<div class="section-header-row">
+							<h2 class="section-title">Data pembeli</h2>
+							<button type="button" class="btn btn-quiet" data-sample-fill>Isi data contoh</button>
+						</div>
+
+						<div class="stack-sm">
+							<div class="field">
+								<label class="field-label" for="buyer_name">Nama lengkap</label>
+								<input id="buyer_name" class="input" type="text" name="buyer_name" maxlength="120" autocomplete="name" placeholder="Nama lengkap sesuai identitas" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+							</div>
+							<div class="field">
+								<label class="field-label" for="buyer_email">Email</label>
+								<input id="buyer_email" class="input" type="email" name="buyer_email" maxlength="160" autocomplete="email" placeholder="nama@domain.example" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+							</div>
+							<div class="field">
+								<label class="field-label" for="buyer_phone">Nomor WhatsApp <span class="field-optional">(opsional)</span></label>
+								<input id="buyer_phone" class="input" type="tel" name="buyer_phone" maxlength="32" autocomplete="tel" placeholder="08xxxxxxxxxx"<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+							</div>
+							<p class="field-hint" data-sample-note aria-live="polite" style="margin: 0;"></p>
+						</div>
+
+						<hr class="divider-line" style="margin-block: var(--space-5);">
+
+						<fieldset class="form-fieldset">
+							<legend class="form-legend">Metode pembayaran awal</legend>
+							<div class="channel-radio-grid">
+								<?php $chIdx = 0; foreach ($channels as $chCode => $chLabel): ?>
+									<label class="channel-radio<?php echo $chIdx === 0 ? ' is-selected' : ''; ?>">
+										<input type="radio" name="channel" value="<?php echo htmlspecialchars($chCode, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $chIdx === 0 ? ' checked' : ''; ?>>
+										<span><?php echo htmlspecialchars($chLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+									</label>
+								<?php $chIdx++; endforeach; ?>
+							</div>
+						</fieldset>
+					</section>
+				</div>
+
+				<aside class="panel sticky-summary" aria-label="Ringkasan pesanan">
+					<h2 class="section-title">Ringkasan pesanan</h2>
+					<dl class="summary-rows">
+						<div class="summary-row">
+							<dt>Acara</dt>
+							<dd><?php echo htmlspecialchars((string) $event['title'], ENT_QUOTES, 'UTF-8'); ?></dd>
+						</div>
+						<div class="summary-row">
+							<dt>Kategori</dt>
+							<dd data-summary-tier><?php echo htmlspecialchars($initialTierName, ENT_QUOTES, 'UTF-8'); ?></dd>
+						</div>
+						<div class="summary-row">
+							<dt>Harga satuan</dt>
+							<dd class="tabular" data-summary-unit><?php echo htmlspecialchars(ts_format_idr($initialPrice), ENT_QUOTES, 'UTF-8'); ?></dd>
+						</div>
+						<div class="summary-row">
+							<dt>Jumlah</dt>
+							<dd class="tabular" data-summary-qty>1 tiket</dd>
+						</div>
+						<div class="summary-row summary-total">
+							<dt>Total bayar</dt>
+							<dd data-summary-total><?php echo htmlspecialchars(ts_format_idr($initialPrice), ENT_QUOTES, 'UTF-8'); ?></dd>
+						</div>
+					</dl>
+
+					<div class="stack-sm" style="margin-top: var(--space-5);">
+						<button type="submit" class="btn btn-primary btn-block"<?php echo $hasAvailable ? '' : ' disabled'; ?>>Pesan dan tahan kuota</button>
+						<p class="hold-note">
+							<?php echo ts_icon('clock', 16); ?>
+							<span>Kuota ditahan selama <?php echo $holdMinutes; ?> menit setelah Anda menekan tombol di atas. Bila waktu habis, kuota kembali ke stok acara.</span>
+						</p>
+					</div>
+				</aside>
+			</div>
+		</form>
+		<?php
+		return (string) ob_get_clean();
+	},
+));

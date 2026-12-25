@@ -1,59 +1,177 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
-$channels = array(
-	'QRIS' => 'QRIS',
-	'VA_BCA' => 'VA BCA',
-	'VA_MANDIRI' => 'VA Mandiri',
-	'EWALLET' => 'E-Wallet',
-);
-$chargeUrl = base_url('syncpay/pay/' . rawurlencode((string) $charge['charge_id']) . '/confirm');
-?><!DOCTYPE html>
-<html lang="id">
-<head>
-	<meta charset="utf-8">
-	<meta name="viewport" content="width=device-width, initial-scale=1">
-	<title>Pembayaran <?php echo htmlspecialchars((string) $charge['external_order_code'], ENT_QUOTES, 'UTF-8'); ?> — SyncPay</title>
-</head>
-<body>
-	<h1>SyncPay Gateway (Sandbox)</h1>
-	<p>Nomor pesanan: <strong><?php echo htmlspecialchars((string) $charge['external_order_code'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
-	<p>Total tagihan: <strong>Rp <?php echo number_format((int) $charge['amount_idr'], 0, ',', '.'); ?></strong></p>
-	<p>Status: <strong><?php echo htmlspecialchars((string) $charge['status'], ENT_QUOTES, 'UTF-8'); ?></strong></p>
-	<p>Batas waktu: <?php echo htmlspecialchars((string) $charge['expires_at'], ENT_QUOTES, 'UTF-8'); ?></p>
 
-	<?php if ( ! empty($error)): ?>
-		<p role="alert"><?php echo htmlspecialchars((string) $error, ENT_QUOTES, 'UTF-8'); ?></p>
-	<?php endif; ?>
+if ( ! class_exists('PureSvgQr', false))
+{
+	require_once APPPATH . 'libraries/tiketsync/PureSvgQr.php';
+}
 
-	<?php if ($charge['status'] === 'PENDING'): ?>
-		<form method="post" action="<?php echo htmlspecialchars($chargeUrl, ENT_QUOTES, 'UTF-8'); ?>">
-			<input type="hidden" name="<?php echo htmlspecialchars($csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
-			<input type="hidden" name="action" value="switch_channel">
-			<p>Metode pembayaran:</p>
-			<?php foreach ($channels as $code => $label): ?>
-				<button type="submit" name="channel" value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>">
-					<?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?><?php echo ($charge['channel'] === $code) ? ' (Dipilih)' : ''; ?>
-				</button>
-			<?php endforeach; ?>
-		</form>
+$this->load->view('layouts/stage_pass', array(
+	'pageTitle' => 'Pembayaran ' . (string) $charge['external_order_code'] . ': SyncPay',
+	'activeNav' => '',
+	'brandTitle' => 'SyncPay Gateway',
+	'brandSubtitle' => 'Sandbox pembayaran',
+	'scripts' => array('assets/js/order-pass.js'),
+	'renderContent' => function () use ($charge, $csrf_name, $csrf_hash, $error): string {
+		$channels = array(
+			'QRIS' => 'QRIS',
+			'VA_BCA' => 'VA BCA',
+			'VA_MANDIRI' => 'VA Mandiri',
+			'EWALLET' => 'E-Wallet',
+		);
+		$chargeId = (string) $charge['charge_id'];
+		$orderCode = (string) $charge['external_order_code'];
+		$chargeStatus = (string) $charge['status'];
+		$confirmUrl = base_url('syncpay/pay/' . rawurlencode($chargeId) . '/confirm');
+		$safeReturnUrl = ts_safe_return_url((string) $charge['return_url'], $orderCode);
 
-		<?php if ( ! empty($charge['qris_payload'])): ?>
-			<p>Payload QRIS (simulasi): <code><?php echo htmlspecialchars((string) $charge['qris_payload'], ENT_QUOTES, 'UTF-8'); ?></code></p>
+		$statusBadge = array(
+			'PENDING' => array('label' => 'Menunggu bayar', 'cls' => 'status-pending', 'icon' => 'clock'),
+			'PAID' => array('label' => 'Dibayar', 'cls' => 'status-valid', 'icon' => 'check'),
+			'FAILED' => array('label' => 'Gagal', 'cls' => 'status-invalid', 'icon' => 'alert'),
+			'EXPIRED' => array('label' => 'Kedaluwarsa', 'cls' => 'status-neutral', 'icon' => 'clock'),
+		);
+		$badge = isset($statusBadge[$chargeStatus]) ? $statusBadge[$chargeStatus] : array(
+			'label' => $chargeStatus,
+			'cls' => 'status-neutral',
+			'icon' => 'alert',
+		);
+
+		ob_start();
+		?>
+		<div class="page-head">
+			<div class="order-head-row" style="margin-bottom: 0;">
+				<div>
+					<h1 class="page-title">Selesaikan pembayaran</h1>
+					<p class="page-lead">Pilih metode pembayaran sandbox di bawah lalu konfirmasi hasil transaksi.</p>
+				</div>
+				<span class="status-label <?php echo htmlspecialchars($badge['cls'], ENT_QUOTES, 'UTF-8'); ?>">
+					<?php echo ts_icon($badge['icon'], 16); ?>
+					<span><?php echo htmlspecialchars($badge['label'], ENT_QUOTES, 'UTF-8'); ?> (<?php echo htmlspecialchars($chargeStatus, ENT_QUOTES, 'UTF-8'); ?>)</span>
+				</span>
+			</div>
+		</div>
+
+		<?php if ( ! empty($error)): ?>
+			<div class="alert alert-error" role="alert">
+				<?php echo ts_icon('alert', 18); ?>
+				<span><?php echo htmlspecialchars((string) $error, ENT_QUOTES, 'UTF-8'); ?></span>
+			</div>
 		<?php endif; ?>
-		<?php if ( ! empty($charge['va_number'])): ?>
-			<p>Nomor VA / akun (simulasi): <code><?php echo htmlspecialchars((string) $charge['va_number'], ENT_QUOTES, 'UTF-8'); ?></code></p>
-		<?php endif; ?>
 
-		<form method="post" action="<?php echo htmlspecialchars($chargeUrl, ENT_QUOTES, 'UTF-8'); ?>">
-			<input type="hidden" name="<?php echo htmlspecialchars($csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
-			<input type="hidden" name="channel" value="<?php echo htmlspecialchars((string) $charge['channel'], ENT_QUOTES, 'UTF-8'); ?>">
-			<button type="submit" name="outcome" value="PAID">Simulasikan bayar berhasil</button>
-			<button type="submit" name="outcome" value="FAILED">Simulasikan gagal</button>
-			<button type="submit" name="outcome" value="EXPIRED">Simulasikan kedaluwarsa</button>
-		</form>
-	<?php else: ?>
-		<p>Tagihan sudah diproses dengan status <?php echo htmlspecialchars((string) $charge['status'], ENT_QUOTES, 'UTF-8'); ?>.</p>
-		<p><a href="<?php echo htmlspecialchars((string) $charge['return_url'], ENT_QUOTES, 'UTF-8'); ?>">Kembali ke status pesanan</a></p>
-	<?php endif; ?>
-</body>
-</html>
+		<div class="split-grid">
+			<section class="panel stack" aria-label="Metode dan instruksi pembayaran">
+				<?php if ($chargeStatus === 'PENDING'): ?>
+					<div class="section-header-row" style="margin-bottom: 0;">
+						<h2 class="section-title">Metode pembayaran</h2>
+						<span class="countdown-box" aria-label="Sisa waktu tahan kuota">
+							<?php echo ts_icon('clock', 16); ?>
+							<span data-expires-at="<?php echo htmlspecialchars((string) $charge['expires_at'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars(ts_format_datetime_id((string) $charge['expires_at']), ENT_QUOTES, 'UTF-8'); ?></span>
+						</span>
+					</div>
+
+					<form method="post" action="<?php echo htmlspecialchars($confirmUrl, ENT_QUOTES, 'UTF-8'); ?>">
+						<input type="hidden" name="<?php echo htmlspecialchars((string) $csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
+						<input type="hidden" name="action" value="switch_channel">
+						<div class="channel-tabs" role="group" aria-label="Pilih saluran pembayaran">
+							<?php foreach ($channels as $code => $label): ?>
+								<?php $isActive = ((string) $charge['channel'] === $code); ?>
+								<button
+									type="submit"
+									name="channel"
+									value="<?php echo htmlspecialchars($code, ENT_QUOTES, 'UTF-8'); ?>"
+									class="channel-tab<?php echo $isActive ? ' is-active' : ''; ?>"
+									aria-pressed="<?php echo $isActive ? 'true' : 'false'; ?>"
+								><?php echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8'); ?><?php echo $isActive ? ' (Dipilih)' : ''; ?></button>
+							<?php endforeach; ?>
+						</div>
+					</form>
+
+					<?php if ( ! empty($charge['qris_payload'])): ?>
+						<figure class="qr-figure">
+							<div class="qr-frame">
+								<?php echo PureSvgQr::render((string) $charge['qris_payload'], 200, 4); ?>
+							</div>
+							<figcaption class="qr-caption">Kode QRIS pembayaran (simulasi sandbox lokal)</figcaption>
+						</figure>
+
+						<details class="payload-details">
+							<summary>Lihat payload QRIS</summary>
+							<code class="payload-code"><?php echo htmlspecialchars((string) $charge['qris_payload'], ENT_QUOTES, 'UTF-8'); ?></code>
+						</details>
+					<?php endif; ?>
+
+					<?php if ( ! empty($charge['va_number'])): ?>
+						<div class="va-box">
+							<div>
+								<span class="va-label">Nomor virtual account / akun (simulasi)</span>
+								<span class="va-number"><?php echo htmlspecialchars((string) $charge['va_number'], ENT_QUOTES, 'UTF-8'); ?></span>
+							</div>
+							<button
+								type="button"
+								class="btn btn-secondary"
+								data-copy-text="<?php echo htmlspecialchars((string) $charge['va_number'], ENT_QUOTES, 'UTF-8'); ?>"
+								data-copy-label="Salin nomor"
+							>
+								<?php echo ts_icon('copy', 16); ?>
+								<span data-copy-label-text>Salin nomor</span>
+							</button>
+						</div>
+					<?php endif; ?>
+
+					<hr class="divider-line">
+
+					<form method="post" action="<?php echo htmlspecialchars($confirmUrl, ENT_QUOTES, 'UTF-8'); ?>" class="action-group">
+						<input type="hidden" name="<?php echo htmlspecialchars((string) $csrf_name, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars((string) $csrf_hash, ENT_QUOTES, 'UTF-8'); ?>">
+						<input type="hidden" name="channel" value="<?php echo htmlspecialchars((string) $charge['channel'], ENT_QUOTES, 'UTF-8'); ?>">
+						<button type="submit" name="outcome" value="PAID" class="btn btn-primary btn-block">Konfirmasi bayar</button>
+						<div class="action-row">
+							<button type="submit" name="outcome" value="FAILED" class="btn btn-secondary">Tandai gagal</button>
+							<button type="submit" name="outcome" value="EXPIRED" class="btn btn-danger-outline">Tandai kedaluwarsa</button>
+						</div>
+					</form>
+				<?php else: ?>
+					<div class="stack-sm">
+						<h2 class="section-title">Tagihan telah diproses</h2>
+						<p class="page-lead">Status tagihan saat ini tercatat sebagai <?php echo htmlspecialchars($chargeStatus, ENT_QUOTES, 'UTF-8'); ?>.</p>
+						<div>
+							<a class="btn btn-primary" href="<?php echo htmlspecialchars($safeReturnUrl, ENT_QUOTES, 'UTF-8'); ?>">Lihat status pesanan</a>
+						</div>
+					</div>
+				<?php endif; ?>
+			</section>
+
+			<aside class="panel sticky-summary" aria-label="Rincian tagihan">
+				<h2 class="section-title">Rincian tagihan</h2>
+				<dl class="summary-rows">
+					<div class="summary-row">
+						<dt>Nomor pesanan</dt>
+						<dd class="mono"><?php echo htmlspecialchars($orderCode, ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
+					<div class="summary-row">
+						<dt>Metode aktif</dt>
+						<dd><?php echo htmlspecialchars(isset($channels[$charge['channel']]) ? $channels[$charge['channel']] : (string) $charge['channel'], ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
+					<div class="summary-row">
+						<dt>Batas waktu</dt>
+						<dd><?php echo htmlspecialchars(ts_format_datetime_id((string) $charge['expires_at']), ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
+					<div class="summary-row">
+						<dt>ID tagihan</dt>
+						<dd class="mono"><?php echo htmlspecialchars(substr($chargeId, 0, 12), ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
+					<div class="summary-row summary-total">
+						<dt>Total tagihan</dt>
+						<dd><?php echo htmlspecialchars(ts_format_idr((int) $charge['amount_idr']), ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
+				</dl>
+				<p class="hold-note" style="margin-top: var(--space-4);">
+					<?php echo ts_icon('shield', 16); ?>
+					<span>Konfirmasi mengirim webhook bertanda tangan HMAC ke layanan Core untuk menerbitkan tiket QR.</span>
+				</p>
+			</aside>
+		</div>
+		<?php
+		return (string) ob_get_clean();
+	},
+));

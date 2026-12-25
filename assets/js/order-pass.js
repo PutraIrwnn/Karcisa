@@ -1,0 +1,251 @@
+/*
+ * Order Pass & SyncPay client helpers (Stage Pass).
+ * - Polls GET /order/{order_code}/status every 1500ms while HELD or PAID_PENDING_FULFILLMENT.
+ * - Preserves ?k= token if present in window.location.search (alongside HttpOnly cookie).
+ * - Intercepts the manual reconcile form POST so buyers stay in the HTML view.
+ * - Drives live hold countdowns ([data-expires-at]) and copy buttons ([data-copy-text]).
+ */
+(function () {
+	'use strict';
+
+	var POLL_INTERVAL_MS = 1500;
+	var PENDING_STATES = { HELD: true, PAID_PENDING_FULFILLMENT: true };
+
+	function parseWibTimestamp(raw) {
+		if (!raw) {
+			return NaN;
+		}
+		var normalized = String(raw).trim().replace(' ', 'T');
+		if (!/[zZ]|[+\-]\d{2}:\d{2}$/.test(normalized)) {
+			normalized += '+07:00';
+		}
+		return Date.parse(normalized);
+	}
+
+	function initCountdowns() {
+		var nodes = document.querySelectorAll('[data-expires-at]');
+		if (!nodes.length) {
+			return;
+		}
+
+		function updateAll() {
+			var now = Date.now();
+			for (var i = 0; i < nodes.length; i++) {
+				var el = nodes[i];
+				var targetMs = parseWibTimestamp(el.getAttribute('data-expires-at'));
+				if (isNaN(targetMs)) {
+					continue;
+				}
+				var diffSec = Math.max(0, Math.floor((targetMs - now) / 1000));
+				if (diffSec === 0) {
+					el.textContent = 'Waktu tahan berakhir';
+					continue;
+				}
+				var mins = Math.floor(diffSec / 60);
+				var secs = diffSec % 60;
+				el.textContent = String(mins).padStart(2, '0') + ':' + String(secs).padStart(2, '0');
+			}
+		}
+
+		updateAll();
+		var timer = window.setInterval(updateAll, 1000);
+		window.addEventListener('beforeunload', function () {
+			window.clearInterval(timer);
+		});
+	}
+
+	function initCopyButtons() {
+		var buttons = document.querySelectorAll('[data-copy-text]');
+		for (var i = 0; i < buttons.length; i++) {
+			buttons[i].addEventListener('click', function (ev) {
+				var btn = ev.currentTarget;
+				var text = btn.getAttribute('data-copy-text') || '';
+				var labelEl = btn.querySelector('[data-copy-label-text]') || btn;
+				var defaultLabel = btn.getAttribute('data-copy-label') || labelEl.textContent;
+				if (!text) {
+					return;
+				}
+				var onDone = function () {
+					labelEl.textContent = 'Tersalin';
+					window.setTimeout(function () {
+						labelEl.textContent = defaultLabel;
+					}, 2000);
+				};
+				if (navigator.clipboard && navigator.clipboard.writeText) {
+					navigator.clipboard.writeText(text).then(onDone, function () {
+						fallbackCopy(text, onDone);
+					});
+				} else {
+					fallbackCopy(text, onDone);
+				}
+			});
+		}
+	}
+
+	function fallbackCopy(text, cb) {
+		var area = document.createElement('textarea');
+		area.value = text;
+		area.setAttribute('readonly', '');
+		area.style.position = 'fixed';
+		area.style.left = '-9999px';
+		document.body.appendChild(area);
+		area.select();
+		try {
+			document.execCommand('copy');
+			cb();
+		} catch (e) {
+			// Ignore copy failure silently
+		}
+		document.body.removeChild(area);
+	}
+
+	function appendAccessKey(url) {
+		var params = new URLSearchParams(window.location.search);
+		var k = params.get('k');
+		if (!k) {
+			return url;
+		}
+		var sep = url.indexOf('?') === -1 ? '?' : '&';
+		return url + sep + 'k=' + encodeURIComponent(k);
+	}
+
+	function initOrderPoller() {
+		var root = document.querySelector('[data-order-code][data-status-url]');
+		if (!root) {
+			return;
+		}
+
+		var status = root.getAttribute('data-order-status') || '';
+		var statusUrl = appendAccessKey(root.getAttribute('data-status-url') || '');
+		var liveNote = root.querySelector('[data-poll-note]');
+		var reconcileForm = root.querySelector('[data-reconcile-form]');
+		var reconcileBtn = reconcileForm ? reconcileForm.querySelector('button[type="submit"]') : null;
+		var reconcileBtnLabel = reconcileBtn ? (reconcileBtn.querySelector('[data-btn-label]') || reconcileBtn) : null;
+		var pollTimer = null;
+		var stopped = false;
+
+		function stopPolling() {
+			stopped = true;
+			if (pollTimer !== null) {
+				window.clearInterval(pollTimer);
+				pollTimer = null;
+			}
+		}
+
+		function handleStatusPayload(data) {
+			if (!data || typeof data.status !== 'string') {
+				return;
+			}
+			var nextStatus = data.status;
+			if (nextStatus === 'PAID' || (PENDING_STATES[status] && !PENDING_STATES[nextStatus])) {
+				stopPolling();
+				if (liveNote) {
+					liveNote.textContent = nextStatus === 'PAID'
+						? 'Pembayaran diterima. Memuat tiket Anda.'
+						: 'Status pesanan diperbarui. Memuat ulang halaman.';
+				}
+				window.location.reload();
+				return;
+			}
+			if (liveNote && PENDING_STATES[nextStatus]) {
+				liveNote.textContent = nextStatus === 'PAID_PENDING_FULFILLMENT'
+					? 'Pembayaran terkonfirmasi. Sedang menerbitkan tiket QR.'
+					: 'Menunggu konfirmasi pembayaran. Memeriksa status secara berkala.';
+			}
+		}
+
+		function fetchStatus() {
+			if (stopped || !statusUrl) {
+				return;
+			}
+			fetch(statusUrl, {
+				method: 'GET',
+				credentials: 'same-origin',
+				headers: { Accept: 'application/json' },
+				cache: 'no-store'
+			})
+				.then(function (resp) {
+					if (!resp.ok) {
+						throw new Error('HTTP ' + resp.status);
+					}
+					return resp.json();
+				})
+				.then(handleStatusPayload)
+				.catch(function () {
+					if (liveNote) {
+						liveNote.textContent = 'Gagal memeriksa status otomatis. Gunakan tombol Sinkronkan status.';
+					}
+				});
+		}
+
+		if (PENDING_STATES[status] && statusUrl) {
+			pollTimer = window.setInterval(fetchStatus, POLL_INTERVAL_MS);
+			window.addEventListener('beforeunload', stopPolling);
+		}
+
+		if (reconcileForm) {
+			reconcileForm.addEventListener('submit', function (ev) {
+				ev.preventDefault();
+				var actionUrl = appendAccessKey(reconcileForm.getAttribute('action') || '');
+				var body = new FormData(reconcileForm);
+				var originalLabel = reconcileBtnLabel ? reconcileBtnLabel.textContent : '';
+				if (reconcileBtn) {
+					reconcileBtn.disabled = true;
+				}
+				if (reconcileBtnLabel) {
+					reconcileBtnLabel.textContent = 'Menyinkronkan...';
+				}
+				fetch(actionUrl, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { Accept: 'application/json' },
+					body: body
+				})
+					.then(function (resp) {
+						return resp.json().then(function (json) {
+							return { ok: resp.ok, status: resp.status, json: json };
+						});
+					})
+					.then(function (result) {
+						if (result.json && result.json.status) {
+							if (result.json.status !== status || result.json.status === 'PAID') {
+								stopPolling();
+								window.location.reload();
+								return;
+							}
+							if (liveNote) {
+								liveNote.textContent = 'Status saat ini masih ' + result.json.status + '.';
+							}
+						} else if (liveNote) {
+							liveNote.textContent = 'Sinkronisasi gagal. Coba beberapa saat lagi.';
+						}
+					})
+					.catch(function () {
+						if (liveNote) {
+							liveNote.textContent = 'Koneksi ke server gagal saat sinkronisasi.';
+						}
+					})
+					.finally(function () {
+						if (reconcileBtn) {
+							reconcileBtn.disabled = false;
+						}
+						if (reconcileBtnLabel) {
+							reconcileBtnLabel.textContent = originalLabel || 'Sinkronkan status';
+						}
+					});
+			});
+		}
+	}
+
+	function init() {
+		initCountdowns();
+		initCopyButtons();
+		initOrderPoller();
+	}
+
+	if (document.readyState === 'loading') {
+		document.addEventListener('DOMContentLoaded', init);
+	} else {
+		init();
+	}
+})();
