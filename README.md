@@ -1,21 +1,87 @@
 # TiketSync
 
+[![PHP](https://img.shields.io/badge/PHP-7.4%20%7C%208.3-777BB4?logo=php&logoColor=white)](#kompatibilitas-runtime)
+[![CodeIgniter](https://img.shields.io/badge/CodeIgniter-3.1.13-EF4223?logo=codeigniter&logoColor=white)](docs/ARCHITECTURE.md)
+[![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-InnoDB%20utf8mb4-4479A1?logo=mysql&logoColor=white)](docs/DATABASE_SCHEMA.md)
+[![QR Engine](https://img.shields.io/badge/QR-Pure--PHP%20SVG%20(No%20ext--gd)-0F766E)](docs/ARCHITECTURE.md)
+[![Tests](https://img.shields.io/badge/Tests-8%2F8%20Suites%20%7C%20684%20Assertions-16A34A)](docs/DEPLOYMENT_AND_TESTING.md)
+
 **Judul Resmi:** *TiketSync: Integrasi Layanan Pemesanan, Pembayaran Simulasi Otomatis, dan Validasi E-Tiket Kode QR Unik pada Event dan Konser*  
 **Mata Kuliah:** Integrasi Aplikasi Perusahaan (EAI)  
 **Jadwal Penting:** Batas pengumpulan BOC `.zip` **15 Januari 2027 (H-5)** &middot; Expo Prodi **20 Januari 2027**
 
-TiketSync adalah aplikasi pemesanan tiket event dan konser berbasis **CodeIgniter `3.1.13`** dan **MySQL/MariaDB InnoDB** yang menerapkan arsitektur *Federated Multi-Service EAI*. Satu codebase dan satu basis data dipisah secara ketat menjadi tiga layanan logis (`core_*`, `syncpay_*`, `gate_*`) ditambah lapisan telemetri *append-only* (`eai_*`), tanpa `JOIN` atau `FOREIGN KEY` lintas prefiks.
+TiketSync adalah aplikasi pemesanan tiket event dan konser berbasis **CodeIgniter `3.1.13`** dan **MySQL/MariaDB InnoDB** yang menerapkan arsitektur *Federated Multi-Service EAI*. Satu basis kode dan satu basis data dipisah secara ketat menjadi tiga layanan logis (`core_*`, `syncpay_*`, `gate_*`) ditambah lapisan telemetri *append-only* (`eai_*`), **tanpa** `JOIN` atau `FOREIGN KEY` lintas prefiks.
+
+## Dokumentasi Lengkap
+
+| Dokumen | Isi |
+|---|---|
+| [Arsitektur EAI](docs/ARCHITECTURE.md) | Topologi 3 layanan, pola *seam & adapter*, *global lock order*, dual transport, patch PHP 8.3, dan daftar ADR |
+| [Referensi API & CLI](docs/API_REFERENCE.md) | Seluruh endpoint publik/staf/internal, format tanda tangan kanonik `HMAC-SHA256`, token QR `TS1`, dan perintah CLI |
+| [Skema Basis Data](docs/DATABASE_SCHEMA.md) | ERD terisolasi per layanan, rincian 11 tabel InnoDB, unique constraints, indeks, dan seed default |
+| [Deployment & Pengujian](docs/DEPLOYMENT_AND_TESTING.md) | Tabel 21 environment variable, setup lokal & VPS Nginx/PHP-FPM/`cloudflared`, test suite, dan hasil stress test |
+| [Glosarium Bisnis](GLOSSARY.md) | Istilah domain resmi lintas layanan (`Event`, `Quota Hold`, `Payment Charge`, `Signed QR Code`, dll.) |
+| [Architecture Decision Records](docs/adr/) | ADR `0001`–`0004` tentang keputusan desain inti TiketSync |
 
 ## Fitur Utama
 
-- **Core & Inventory (`core_*`):** Katalog publik, *guest express checkout*, penahanan kuota *pessimistic lock* (`core_ticket_tiers FOR UPDATE` &rarr; `core_orders FOR UPDATE`), reklamasi *hold* kadaluarsa secara inline, serta penerima webhook pembayaran.
-- **SyncPay Sandbox (`syncpay_*`):** Tagihan simulasi QRIS/VA/E-Wallet 1-tap dengan `charge_id` acak 128-bit, konfirmasi atomik, pengiriman webhook `HMAC-SHA256` kanonik, serta konsol admin untuk uji *resend* idempotensi dan *tampered signature*.
-- **Gate, Ticket & Outbox Hub (`gate_*`):** Penerbitan e-tiket `TS1.<public_id>.<hmac_sha256>` berbasis **pure-PHP SVG QR** (tanpa `ext-gd`), check-in atomik (`affected_rows === 1`), kamera `html5-qrcode` offline + fallback input manual/USB, serta *transactional outbox* dengan *atomic row leasing* (`InAppMailboxAdapter` selalu aktif, `SmtpEmailAdapter` dan `WhatsAppWebhookAdapter` opsional).
-- **Live EAI X-Ray (`eai_*`):** Monitor baca saja (`/xray`) yang menampilkan aliran `REST`, `WEBHOOK`, `OUTBOX`, dan `SCAN` dengan penyamaran PII/token rahasia.
+- **Core & Inventory (`core_*`):** Katalog publik, *guest express checkout* (1–4 tiket per pesanan tanpa akun), penahanan kuota *pessimistic lock* (`core_ticket_tiers FOR UPDATE` → `core_orders FOR UPDATE`), reklamasi *hold* kadaluarsa secara inline, akses pesanan stateless (`HttpOnly` cookie / `?k=` HMAC), serta penerima webhook pembayaran.
+- **SyncPay Sandbox (`syncpay_*`):** Tagihan simulasi QRIS / VA BCA / VA Mandiri / E-Wallet 1-tap dengan `charge_id` acak 128-bit, konfirmasi atomik, pengiriman webhook `HMAC-SHA256` kanonik, serta konsol admin untuk uji *resend* idempotensi dan *tampered signature*.
+- **Gate, Ticket & Outbox Hub (`gate_*`):** Penerbitan e-tiket `TS1.<public_id>.<hmac_sha256>` berbasis **pure-PHP SVG QR** (ISO/IEC 18004, tanpa `ext-gd`), check-in atomik satu kali pakai (`affected_rows === 1`), kamera `html5-qrcode` offline + fallback input manual/USB, serta *transactional outbox* dengan *atomic row leasing* (`InAppMailboxAdapter` selalu aktif; `SmtpEmailAdapter` dan `WhatsAppWebhookAdapter` opsional).
+- **Live EAI X-Ray (`eai_*`):** Monitor baca saja (`/xray`) yang menampilkan aliran `REST`, `WEBHOOK`, `OUTBOX`, dan `SCAN` secara real-time dengan penyamaran otomatis PII dan token rahasia.
+
+## Arsitektur Singkat
+
+```mermaid
+flowchart LR
+    Buyer["Buyer (Browser / HP)"] --> Core["Core and Inventory (core_*)"]
+    Staff["Admin / Petugas Gate"] --> Core
+    Staff --> Gate["Gate, Ticket and Outbox Hub (gate_*)"]
+    Buyer --> SyncPay["SyncPay Gateway (syncpay_*)"]
+
+    Core -->|"REST + HMAC-SHA256"| SyncPay
+    SyncPay -->|"Webhook PAYMENT_PAID + Idempotency-Key"| Core
+    Core -->|"REST /gate/api/v1/issue + HMAC"| Gate
+    Gate -->|"Transactional Outbox"| Notify["Mailbox / SMTP / WA"]
+
+    Core -.->|"Hop log (masked)"| XRay["EAI Wire Logs (eai_*)"]
+    SyncPay -.->|"Hop log (masked)"| XRay
+    Gate -.->|"Hop log (masked)"| XRay
+```
+
+### Alur Transaksi End-to-End
+
+```mermaid
+sequenceDiagram
+    actor B as Buyer
+    participant C as Core (core_*)
+    participant S as SyncPay (syncpay_*)
+    participant G as Gate Hub (gate_*)
+    participant O as Outbox
+    actor P as Petugas Gate
+
+    B->>C: POST /checkout (1-4 tiket)
+    Note over C: Lock tier FOR UPDATE, reclaim expired hold, hold kuota
+    C->>S: POST /syncpay/api/v1/charges (HMAC)
+    S-->>C: 201 charge_id + pay_url
+    C-->>B: Redirect ke /syncpay/pay/{charge_id}
+
+    B->>S: POST /syncpay/pay/{charge_id}/confirm (1-tap bayar)
+    S->>C: POST /api/webhooks/syncpay (HMAC + Idempotency-Key)
+    Note over C: Verifikasi HMAC, dedup ledger, konversi hold ke sold
+    C->>G: POST /gate/api/v1/issue (di luar DB lock)
+    G->>O: Antre notifikasi metadata-only
+    O-->>B: E-Tiket (In-App Mailbox / SMTP / WA)
+
+    B-->>P: Tunjukkan Signed QR Code (TS1)
+    P->>G: POST /gate/api/v1/checkin (Sesi Staf + CSRF)
+    Note over G: Verifikasi HMAC constant-time & UPDATE atomik
+    G-->>P: 200 VALID / 409 DUPLICATE / 401 INVALID_SIGNATURE
+```
 
 ## Kredensial Staf Demo
 
-Seed bawaan pada `database/tiketsync.sql`:
+Seed bawaan pada [`database/tiketsync.sql`](database/tiketsync.sql):
 
 | Peran | Username | Password | Rute Utama |
 |---|---|---|---|
@@ -24,12 +90,12 @@ Seed bawaan pada `database/tiketsync.sql`:
 
 Pembeli (*buyer*) tidak memerlukan akun atau login.
 
-## Quick-Start Lokal (BOC Windows XAMPP / Laragon / FlyEnv)
+## Quick-Start Lokal (Windows XAMPP / Laragon / FlyEnv)
 
 1. Pastikan Apache + MySQL/MariaDB aktif (`PHP 7.4` atau `PHP 8.x`, **tanpa** wajib `ext-gd`, Docker, Redis, atau cron).
-2. Buat basis data baru bernama `tiketsync` (kolasi `utf8mb4_unicode_ci`), lalu impor `database/tiketsync.sql`.
+2. Buat basis data baru bernama `tiketsync` (kolasi `utf8mb4_unicode_ci`), lalu impor [`database/tiketsync.sql`](database/tiketsync.sql).
 3. Letakkan folder `TiketSync` di `htdocs` / `www` (Apache akan menggunakan `.htaccess` untuk URL bersih dan `detect_base_url()` menyesuaikan subfolder otomatis, misalnya `http://localhost/TiketSync/`).
-4. **Opsional** bila password `root` MySQL lokal tidak kosong atau Anda ingin override secret: salin/buat `application/config/tiketsync.local.php`:
+4. **Opsional** bila password `root` MySQL lokal tidak kosong atau ingin override secret, buat `application/config/tiketsync.local.php` (sudah di-gitignore):
    ```php
    <?php
    return array(
@@ -44,33 +110,18 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
        'ORDER_ACCESS_SECRET' => 'ganti-secret-order-access-lokal',
    );
    ```
-   *(Jangan sertakan `tiketsync.local.php` ke dalam arsip `.zip` pengumpulan BOC.)*
 5. Buka aplikasi di browser: `/` (katalog), `/xray` (monitor EAI), `/auth/login` (staf).
 
-> **Catatan Zero-Config BOC & Produksi VPS:** Pada `localhost` (paket `.zip` BOC), aplikasi berjalan *zero-config* langsung menggunakan nilai simulasi bawaan di `application/config/tiketsync.php` (`tiketsync_defaults()`), sehingga tidak memerlukan penyuntingan berkas konfigurasi secara manual. Berkas opsional `application/config/tiketsync.local.php` hanya diperlukan apabila MySQL lokal memakai password non-kosong (misalnya `root` pada FlyEnv) atau ingin menimpa konfigurasi lokal. Pada VPS produksi, selalu timpa seluruh secret dengan nilai acak unik melalui environment variable / pool PHP-FPM (atau `fastcgi_param` Nginx).
+> **Catatan Zero-Config & Produksi:** Pada `localhost` (paket `.zip` BOC), aplikasi berjalan *zero-config* memakai nilai simulasi bawaan di [`application/config/tiketsync.php`](application/config/tiketsync.php). Pada VPS produksi, **wajib** timpa seluruh secret dengan nilai acak unik melalui environment variable pool PHP-FPM.
 
-## Deployment VPS Live Expo (`PHP 8.3.6` + `MariaDB 10.11.14` + `Nginx` + `cloudflared`)
+## Kompatibilitas Runtime
 
-1. Siapkan direktori `/var/www/tiketsync`, impor `database/tiketsync.sql` ke basis data `tiketsync` (InnoDB, `utf8mb4_unicode_ci`).
-2. Salin konfigurasi referensi yang sudah disediakan:
-   - Pool PHP-FPM: `deploy/php-fpm-tiketsync.conf` &rarr; `/etc/php/8.3/fpm/pool.d/tiketsync.conf` (default `pm.max_children = 40`, estimasi ~30&ndash;45 MB/worker; sesuaikan bila RAM VPS &le; 1 GB). Isi seluruh placeholder `env[...]`, khususnya keempat secret unik, kredensial DB, serta opsional `SMTP_*` dan `WA_WEBHOOK_*`.
-   - Virtual host Nginx: `deploy/nginx-tiketsync.conf` &rarr; `/etc/nginx/sites-available/tiketsync.conf` (ganti `tiket.example.com` dengan domain Anda, lalu aktifkan symlink ke `sites-enabled/`).
-3. Pastikan environment utama VPS memakai:
-   - `CI_ENV=production`
-   - `INTERNAL_TRANSPORT=curl`
-   - `INTERNAL_BASE_URL=http://127.0.0.1:8088` (blok loopback lokal **tanpa** redirect `301` HTTPS agar body `POST` tetap utuh dan tidak melewati *Bot Fight Mode* Cloudflare).
-4. Verifikasi dan reload layanan:
-   ```bash
-   php-fpm8.3 -t && systemctl reload php8.3-fpm
-   nginx -t && systemctl reload nginx
-   ```
-5. Arahkan `cloudflared` ke `http://127.0.0.1:80`. `detect_base_url()` dan flag cookie `Secure` membaca `HTTP_X_FORWARDED_PROTO` dan `HTTP_CF_VISITOR` secara otomatis agar kamera pemindai `getUserMedia` di HP selalu berjalan lewat HTTPS.
-6. Perbarui kode QR permanen pada `deploy/x-banner-60x160.html` dan Slide 11 `deploy/ppt-uas-tiketsync.html` menggunakan domain HTTPS VPS final:
-   ```bash
-   php -r "require 'application/libraries/tiketsync/PureSvgQr.php'; echo PureSvgQr::render('https://DOMAIN-VPS-ANDA/', 520, 4);"
-   ```
+Satu basis kode yang sama teruji lintas tiga lingkungan tanpa *branch* terpisah:
+- **Lokal Dev:** PHP `7.4.33` + MySQL `5.7.44` + Apache `2.4.72`
+- **Evaluasi BOC:** XAMPP / Laragon / FlyEnv (`PHP 7.4` – `8.x`, MySQL/MariaDB)
+- **VPS Live Expo:** PHP `8.3.6` NTS + MariaDB `10.11.14` + Nginx + Cloudflare Tunnel (`cloudflared`)
 
-Rute internal yang diblokir (`403`) sepenuhnya pada server publik `:80` (dengan `set_real_ip_from` + `CF-Connecting-IP` dan `return 403;`, plus penolakan `404` untuk `/index.php/*` serta blok `403` alias controller raw CI3) dan hanya dapat diakses lewat server loopback lokal `127.0.0.1:8088`: `/api/internal/`, `/syncpay/api/v1/`, `/gate/api/v1/issue`, `/gate/api/v1/orders/`, `/gate/api/v1/summary`, `/gate/api/v1/tickets`, `/gate/api/v1/outbox`, dan `/gate/api/v1/tickets/{id}/void`. Endpoint `/api/webhooks/syncpay` tetap dilindungi HMAC-SHA256, dan `/gate/api/v1/checkin` dilindungi sesi staf `GATE`/`ADMIN` + CSRF.
+Rincian penuh deployment VPS (Nginx dua server block `:80` publik & `127.0.0.1:8088` loopback, PHP-FPM `pm.max_children = 40`, bitmask `error_reporting = 6135`, dan regenerasi QR materi expo) tersedia di [docs/DEPLOYMENT_AND_TESTING.md](docs/DEPLOYMENT_AND_TESTING.md).
 
 ## Pengujian & Hasil Verifikasi
 
@@ -92,28 +143,42 @@ Ringkasan hasil terukur terakhir (PHP `7.4.33`, MySQL `5.7.44`):
   - *Double-scan gate race* (10 check-in QR sama): **1/10 `VALID` (`200`), 9 `DUPLICATE` (`409`), audit `1 VALID / 9 DUPLICATE`, wall `533 ms`**.
   - *Transport & privasi QR*: **5 outbound real TCP `curl` hop (avg `68 ms`, min/max `56/85 ms`)**, **21 total `eai_wire_logs` (avg `24.1 ms`, min/max `0/96 ms`)**, **`0` `local_kernel`**, **nol kebocoran plaintext `TS1.`** di 4 tabel audit.
 
-> *Catatan runtime Windows:* `php -S` di Windows memproses request per port secara berurutan, sementara semua panggilan antarlayanan tetap melewati soket TCP `curl` nyata di 3 port berbeda (`18081`, `18082`, `18083`). Pada multi-worker Linux `php8.3-fpm`, invarian atomik InnoDB (`SELECT ... FOR UPDATE`, `UNIQUE(idempotency_key)`, dan `UPDATE ... affected_rows === 1`) menjaga hasil yang sama.
+> *Catatan runtime Windows:* `php -S` di Windows memproses request per port secara berurutan, sementara panggilan antarlayanan tetap melewati soket TCP `curl` nyata di 3 port berbeda (`18081`, `18082`, `18083`). Pada multi-worker Linux `php8.3-fpm`, invarian atomik InnoDB (`SELECT ... FOR UPDATE`, `UNIQUE(idempotency_key)`, dan `UPDATE ... affected_rows === 1`) menjaga hasil yang sama.
+
+## Struktur Direktori
+
+```text
+TiketSync/
+├── application/
+│   ├── config/                # routes.php, config.php, database.php, tiketsync.php
+│   ├── controllers/           # Catalog, Orders, Syncpay, Core_internal, Gate, Admin, Auth, Xray, Cli
+│   ├── core/MY_Controller.php # Helper JSON, requireStaff(), readRawBody(), TZ Asia/Jakarta
+│   ├── libraries/tiketsync/   # 20 modul domain EAI, seam/adapter, HMAC, PureSvgQr, transport
+│   ├── models/                # 4 model terisolasi: Core_model, Syncpay_model, Gate_model, Eai_model
+│   └── views/                 # Layout stage_pass & mission_control, buyer, syncpay, gate, admin, xray
+├── assets/                    # CSS tokens/app, JS checkout/scanner/order-pass/xray, html5-qrcode offline
+├── database/tiketsync.sql     # Skema portabel 11 tabel InnoDB + seed demo Jan 2027
+├── deploy/                    # Konfigurasi Nginx, PHP-FPM, X-Banner 60x160 cm, PPT UAS 11 slide
+├── docs/                      # ARCHITECTURE, API_REFERENCE, DATABASE_SCHEMA, DEPLOYMENT_AND_TESTING, ADR
+├── system/                    # CodeIgniter 3.1.13 (patched #[AllowDynamicProperties] untuk PHP 8.2+)
+├── tests/                     # run_all.php (8 suite unit & integrasi) + stress_3port_demo.php
+├── GLOSSARY.md                # Istilah domain resmi lintas layanan
+└── index.php / .htaccess      # Front controller & clean URL Apache
+```
 
 ## Materi Expo & Presentasi
 
-- `deploy/x-banner-60x160.html`: Master cetak X-Banner **60 &times; 160 cm** (cetak ke PDF lewat browser dengan ukuran halaman `@page { size: 600mm 1600mm; margin: 0; }`, QR &ge; 15 &times; 15 cm).
-- `deploy/ppt-uas-tiketsync.html`: Deck presentasi UAS **11 slide** (`ArrowLeft`/`ArrowRight` untuk navigasi, tombol **Cetak PDF** untuk ekspor 16:9).
+- [`deploy/x-banner-60x160.html`](deploy/x-banner-60x160.html): Master cetak X-Banner **60 &times; 160 cm** (cetak ke PDF lewat browser dengan ukuran halaman `@page { size: 600mm 1600mm; margin: 0; }`, QR &ge; 15 &times; 15 cm).
+- [`deploy/ppt-uas-tiketsync.html`](deploy/ppt-uas-tiketsync.html): Deck presentasi UAS **11 slide** (`ArrowLeft`/`ArrowRight` untuk navigasi, tombol **Cetak PDF** untuk ekspor 16:9).
 
-## Checklist Arsip `.zip` BOC (Batas 15 Januari 2027)
+## Checklist Push GitHub & Arsip `.zip` BOC
 
-**Wajib disertakan:**
-- `application/` (tanpa `tiketsync.local.php`)
-- `assets/` (CSS, JS, `vendor/html5-qrcode.min.js`)
-- `system/` (CodeIgniter `3.1.13` patched `#[AllowDynamicProperties]`)
-- `database/tiketsync.sql`
-- `deploy/` (`nginx-tiketsync.conf`, `php-fpm-tiketsync.conf`, `x-banner-60x160.html`, `ppt-uas-tiketsync.html`)
-- `index.php`, `.htaccess`, `README.md`
-- Berkas PPT (`.html` atau hasil cetak `.pdf`/`.pptx`)
-
-**Wajib dikecualikan:**
-- `_refs/`
-- `.superpowers/`
-- `.git/`
+Berkas yang **sudah otomatis dikecualikan** oleh [`.gitignore`](.gitignore) (jangan ikut dipush maupun dimasukkan ke `.zip` BOC):
+- `_refs/`, `.superpowers/`
 - `application/config/tiketsync.local.php`
-- `*.zip`
-- Log runtime di `application/logs/log-*.php`
+- `application/logs/*.php` (kecuali `index.html`)
+- `application/cache/*` (kecuali `index.html`)
+- `*.zip`, `*.log`, `.DS_Store`, `Thumbs.db`
+
+**Wajib disertakan** di arsip `.zip` BOC (batas **15 Januari 2027**):
+- `application/` (tanpa `tiketsync.local.php`), `assets/`, `system/`, `database/tiketsync.sql`, `deploy/`, `docs/`, `GLOSSARY.md`, `index.php`, `.htaccess`, `README.md`, serta berkas PPT (`.html` atau ekspor `.pdf`/`.pptx`).

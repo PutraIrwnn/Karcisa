@@ -1,5 +1,10 @@
 _refs/
 .superpowers/
+node_modules/
+/vendor/
+.env
+.env.*
+!.env.example
 application/config/tiketsync.local.php
 application/logs/*.php
 !application/logs/index.html
@@ -7,5 +12,8 @@ application/cache/*
 !application/cache/index.html
 *.zip
 *.log
+*.pem
+*.key
+*.bak
 .DS_Store
 Thumbs.db
