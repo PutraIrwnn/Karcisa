@@ -120,6 +120,8 @@ ts_assert($sw['ok'] === true && $sw['charge']['channel'] === 'VA_BCA', 'switchCh
 ts_assert(is_string($sw['charge']['va_number'] ?? null) && strpos($sw['charge']['va_number'], '88010') === 0, 'VA_BCA generates numeric virtual account number');
 $swBack = $engine->switchChannel($chargeId, 'QRIS');
 ts_assert($swBack['ok'] === true && $swBack['charge']['channel'] === 'QRIS', 'switchChannel switches back to QRIS cleanly');
+$swSame = $engine->switchChannel($chargeId, 'QRIS');
+ts_assert($swSame['ok'] === true && $swSame['http_status'] === 200 && $swSame['charge']['channel'] === 'QRIS', 'switchChannel to already-active QRIS channel on PENDING charge returns 200 ok=true');
 
 // Assertion 3: Confirm PAID flips atomically & inserts 1 delivery row with stable key
 $confirmPaid = $engine->confirmCharge($chargeId, 'PAID', 'corr-sp-001');
@@ -209,6 +211,82 @@ ts_assert($expConfirm['ok'] === false && $expConfirm['http_status'] === 409 && $
 ts_assert_eq('EXPIRED', $engine->getCharge($expChargeId)['status'] ?? '', 'Expired charge transitions to EXPIRED');
 ts_assert_eq('PAYMENT_EXPIRED', $capturedWebhooks[1]['json']['event_type'] ?? '', 'Expired charge dispatches PAYMENT_EXPIRED webhook');
 ts_assert_eq('pay_expired_' . $expChargeId, $capturedWebhooks[1]['json']['idempotency_key'] ?? '', 'Expired webhook uses pay_expired_<charge_id> key');
+
+// Subfolder callback_url splits mount prefix into base_url while signing canonical /api/webhooks/syncpay
+class RecordingInternalHttpClient extends InternalHttpClient
+{
+	/** @var array */
+	public $calls = array();
+
+	public function request(
+		string $sourceService,
+		string $targetService,
+		string $method,
+		string $pathAndQuery,
+		array $body = array(),
+		array $opts = array()
+	): array
+	{
+		$this->calls[] = array(
+			'source' => $sourceService,
+			'target' => $targetService,
+			'method' => $method,
+			'path' => $pathAndQuery,
+			'base_url' => (string) ($opts['base_url'] ?? ''),
+			'opts' => $opts,
+		);
+		return parent::request($sourceService, $targetService, $method, $pathAndQuery, $body, $opts);
+	}
+}
+
+$recordingClient = new RecordingInternalHttpClient($telemetry, $kernel, array(
+	'secret' => $internalSecret,
+	'transport' => 'local',
+));
+$subfolderEngine = new SyncPayEngine($syncpayModel, $recordingClient, $webhookSecret, array(
+	'hold_ttl_minutes' => 10,
+));
+
+$subfolderCallbackUrl = 'http://localhost/TiketSync/api/webhooks/syncpay';
+$subChargeRes = $subfolderEngine->createOrGetCharge(array(
+	'external_order_code' => 'ORD-20270120-SUB00001',
+	'amount_idr' => 90000,
+	'channel' => 'QRIS',
+	'callback_url' => $subfolderCallbackUrl,
+	'return_url' => 'http://localhost/TiketSync/order/ORD-20270120-SUB00001',
+	'expires_at' => $expiresFuture,
+), 'corr-sp-subfolder');
+ts_assert($subChargeRes['ok'] === true && $subChargeRes['http_status'] === 201, 'Subfolder callback charge created cleanly');
+$subChargeId = (string) ($subChargeRes['charge']['charge_id'] ?? '');
+$subHookCountBefore = count($capturedWebhooks);
+$subConfirm = $subfolderEngine->confirmCharge($subChargeId, 'PAID', 'corr-sp-subfolder');
+ts_assert($subConfirm['ok'] === true && (int) ($subConfirm['webhook']['http_status'] ?? 0) === 200, 'Subfolder callback_url dispatches and passes LocalSignedHttpKernel route + HMAC check (200)');
+ts_assert_eq($subHookCountBefore + 1, count($capturedWebhooks), 'Subfolder webhook reaches /api/webhooks/syncpay handler');
+$subCall = $recordingClient->calls[count($recordingClient->calls) - 1];
+ts_assert_eq('http://localhost/TiketSync', $subCall['base_url'], 'Subfolder callback preserves http://localhost/TiketSync as target base_url for curl');
+ts_assert_eq('/api/webhooks/syncpay', $subCall['path'], 'Subfolder callback dispatches canonical path /api/webhooks/syncpay');
+$subReq = $capturedWebhooks[count($capturedWebhooks) - 1];
+ts_assert_eq('/api/webhooks/syncpay', $subReq['path'], 'LocalSignedHttpKernel receives canonical route path /api/webhooks/syncpay');
+$subVerify = HmacSigner::verifyRequest('POST', '/api/webhooks/syncpay', $subReq['rawBody'], $subReq['headers'], $webhookSecret);
+ts_assert($subVerify['ok'] === true, 'Subfolder webhook signature verifies against canonical /api/webhooks/syncpay');
+$subDeliveries = $syncpayModel->getDeliveriesByChargeId($subChargeId);
+ts_assert_eq($subfolderCallbackUrl, $subDeliveries[0]['target_url'] ?? '', 'Delivery row preserves full subfolder target_url');
+
+// Verify root URL with port is NOT split on trailing /syncpay segment
+$rootChargeRes = $subfolderEngine->createOrGetCharge(array(
+	'external_order_code' => 'ORD-20270120-ROOT0001',
+	'amount_idr' => 75000,
+	'channel' => 'QRIS',
+	'callback_url' => 'http://127.0.0.1:18081/api/webhooks/syncpay',
+	'return_url' => 'http://127.0.0.1:18081/order/ORD-20270120-ROOT0001',
+	'expires_at' => $expiresFuture,
+), 'corr-sp-root');
+$rootChargeId = (string) ($rootChargeRes['charge']['charge_id'] ?? '');
+$rootConfirm = $subfolderEngine->confirmCharge($rootChargeId, 'PAID', 'corr-sp-root');
+ts_assert($rootConfirm['ok'] === true && (int) ($rootConfirm['webhook']['http_status'] ?? 0) === 200, 'Root callback_url dispatches and returns 200');
+$rootCall = $recordingClient->calls[count($recordingClient->calls) - 1];
+ts_assert_eq('http://127.0.0.1:18081', $rootCall['base_url'], 'Root callback preserves http://127.0.0.1:18081 base_url');
+ts_assert_eq('/api/webhooks/syncpay', $rootCall['path'], 'Root callback keeps canonical path /api/webhooks/syncpay');
 
 // LocalSignedHttpKernel routes via SyncPayLocalAdapter
 $adapter = new SyncPayLocalAdapter($httpClient);
@@ -429,6 +507,17 @@ if ($serverUp)
 	);
 	ts_assert_eq(200, $switchResp['status'], 'HTTP: POST /syncpay/pay/{id}/confirm switches channel');
 	ts_assert_eq('VA_BCA', $switchResp['json']['charge']['channel'] ?? '', 'HTTP: Charge channel updated to VA_BCA');
+
+	// Re-clicking already-active channel returns 200 (not 409)
+	$switchSameResp = $httpReq(
+		'POST',
+		'/syncpay/pay/' . $httpChargeId . '/confirm',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		$csrfPrefix . 'action=switch_channel&channel=VA_BCA',
+		$csrfCookies
+	);
+	ts_assert_eq(200, $switchSameResp['status'], 'HTTP: Re-selecting active VA_BCA channel returns 200');
+	ts_assert(($switchSameResp['json']['ok'] ?? false) === true && ($switchSameResp['json']['charge']['channel'] ?? '') === 'VA_BCA', 'HTTP: Re-selecting active channel returns ok=true and keeps VA_BCA');
 
 	// Console requires ADMIN role across GET, resend, and tamper endpoints
 	$consoleHtml = $httpReq('GET', '/syncpay/console');

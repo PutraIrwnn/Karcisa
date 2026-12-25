@@ -324,6 +324,16 @@ class SyncPayEngine
 			);
 		}
 
+		if ((string) $charge['channel'] === $targetChannel)
+		{
+			return array(
+				'ok' => true,
+				'http_status' => 200,
+				'charge' => $this->formatChargeResponse($charge),
+				'error' => null,
+			);
+		}
+
 		$artifacts = $this->buildChannelArtifacts(
 			$targetChannel,
 			$cleanId,
@@ -341,6 +351,16 @@ class SyncPayEngine
 		$fresh = $this->model->getChargeById($cleanId);
 		if ( ! $updated)
 		{
+			if ($fresh !== null && $fresh['status'] === 'PENDING' && (string) $fresh['channel'] === $targetChannel)
+			{
+				return array(
+					'ok' => true,
+					'http_status' => 200,
+					'charge' => $this->formatChargeResponse($fresh),
+					'error' => null,
+				);
+			}
+
 			return array(
 				'ok' => false,
 				'http_status' => 409,
@@ -656,8 +676,19 @@ class SyncPayEngine
 		if (preg_match('#^(https?)://([^/]+)(/.*)?$#i', $trimmed, $m) === 1)
 		{
 			$base = strtolower($m[1]) . '://' . $m[2];
-			$path = isset($m[3]) && $m[3] !== '' ? $m[3] : '/';
-			return array($base, HmacSigner::normalizePathAndQuery($path));
+			$rawPath = isset($m[3]) && $m[3] !== '' ? $m[3] : '/';
+			$normalized = HmacSigner::normalizePathAndQuery($rawPath);
+
+			// Separate any subfolder mount prefix (e.g. /TiketSync) from the canonical service route
+			// so curl hits the full URL while LocalSignedHttpKernel and CI3 uri_string() HMAC match.
+			if (preg_match('#^/(?:api|syncpay/api|gate/api)(?:/|\?|$)#', $normalized) !== 1
+				&& preg_match('#^(.+?)(/(?:api|syncpay/api|gate/api)(?:/|\?|$).*)$#', $normalized, $pm) === 1)
+			{
+				$base .= rtrim($pm[1], '/');
+				$normalized = $pm[2];
+			}
+
+			return array($base, $normalized);
 		}
 
 		return array('', HmacSigner::normalizePathAndQuery($trimmed));
