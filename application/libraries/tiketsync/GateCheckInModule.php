@@ -258,6 +258,7 @@ class GateCheckInModule
 			);
 		}
 
+		$logged = false;
 		if ($this->telemetry !== null)
 		{
 			$this->telemetry->recordHop(array(
@@ -277,6 +278,7 @@ class GateCheckInModule
 					'staff_id' => $staffId,
 				),
 			));
+			$logged = true;
 		}
 
 		return array(
@@ -284,6 +286,7 @@ class GateCheckInModule
 			'http_status' => 200,
 			'ticket' => $fresh !== null ? $this->publicTicketView($fresh) : null,
 			'error' => null,
+			'logged' => $logged,
 		);
 	}
 

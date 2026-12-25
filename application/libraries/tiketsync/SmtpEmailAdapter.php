@@ -166,10 +166,14 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 				'Subject: ' . $encodedSubject,
 				'MIME-Version: 1.0',
 				'Content-Type: text/html; charset=UTF-8',
-				'Content-Transfer-Encoding: 8bit',
+				'Content-Transfer-Encoding: base64',
 			);
-			$safeBody = str_replace("\r\n.", "\r\n..", str_replace(array("\r\n", "\r", "\n"), "\r\n", $htmlBody));
-			fwrite($socket, implode("\r\n", $headers) . "\r\n\r\n" . $safeBody . "\r\n.\r\n");
+			$encodedBody = chunk_split(base64_encode($htmlBody), 76, "\r\n");
+			if ($encodedBody !== '' && substr($encodedBody, -2) !== "\r\n")
+			{
+				$encodedBody .= "\r\n";
+			}
+			fwrite($socket, implode("\r\n", $headers) . "\r\n\r\n" . $encodedBody . ".\r\n");
 			$expect(array(250));
 
 			$writeCmd('QUIT');

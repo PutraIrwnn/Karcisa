@@ -197,6 +197,10 @@ class Gate extends MY_Controller
 			return;
 		}
 
+		if ( ! empty($res['logged']))
+		{
+			$this->output->set_header('X-Telemetry-Logged: 1');
+		}
 		$this->jsonResponse(200, array(
 			'ok' => true,
 			'ticket' => $res['ticket'],
@@ -315,6 +319,7 @@ class Gate extends MY_Controller
 		));
 
 		$this->output->set_header('X-Hmac-Status: INVALID');
+		$this->output->set_header('X-Telemetry-Logged: 1');
 		$this->jsonResponse(401, array('error' => $verdict['reason']));
 		return false;
 	}

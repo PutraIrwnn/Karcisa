@@ -296,6 +296,7 @@ class LocalServiceRouter
 					'status' => 200,
 					'json' => array('ok' => true, 'ticket' => $res['ticket']),
 					'hmac_status' => 'VALID',
+					'logged' => ! empty($res['logged']),
 				);
 			},
 			array(

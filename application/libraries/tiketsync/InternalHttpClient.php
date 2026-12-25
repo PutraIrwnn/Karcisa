@@ -285,7 +285,8 @@ class InternalHttpClient
 			$respHeaders = $resp['headers'];
 			$hmacStatus = self::inferHmacStatus($status, $respJson, $respHeaders);
 			$idempStatus = $this->inferIdempotencyStatus($status, $respJson, $respHeaders, $idempotencyKey);
-			$alreadyLogged = false;
+			$telemetryLogged = trim((string) (HmacSigner::getHeader($respHeaders, 'X-Telemetry-Logged') ?? ''));
+			$alreadyLogged = ($telemetryLogged === '1');
 		}
 
 		if ($idempStatus === 'NA')

@@ -61,6 +61,7 @@ class Core_internal extends MY_Controller
 		$res = $this->webhookReceiver->handleSyncPayWebhook($rawBody, $headers, $pathAndQuery);
 		$this->output->set_header('X-Hmac-Status: ' . (string) $res['hmac_status']);
 		$this->output->set_header('X-Idempotency-Status: ' . (string) $res['idempotency_status']);
+		$this->output->set_header('X-Telemetry-Logged: 1');
 		$this->jsonResponse((int) $res['http_status'], $res['json']);
 	}
 
@@ -142,6 +143,7 @@ class Core_internal extends MY_Controller
 		));
 
 		$this->output->set_header('X-Hmac-Status: INVALID');
+		$this->output->set_header('X-Telemetry-Logged: 1');
 		$this->jsonResponse(401, array('error' => $verdict['reason']));
 		return false;
 	}

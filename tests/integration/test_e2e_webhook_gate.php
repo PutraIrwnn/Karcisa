@@ -699,7 +699,193 @@ if ($serverUp)
 	$passResp = $httpReq('GET', '/order/' . rawurlencode($orderCode) . '?k=' . rawurlencode($accessK));
 	ts_assert_eq(200, $passResp['status'], 'HTTP: GET /order/{code}?k=... renders 200 for PAID order');
 	ts_assert(strpos($passResp['body'], '<svg') !== false && strpos($passResp['body'], '<rect') !== false, 'HTTP: PAID order pass renders inline pure-SVG QR');
+
+	// =====================================================================
+	// 11. Fix round 1: Exact 1 eai_wire_logs hop on curl webhook, voidTicket, & 401 HMAC failures
+	// =====================================================================
+	$curlClient = new InternalHttpClient($telemetry, null, array(
+		'base_url' => 'http://127.0.0.1:' . $port,
+		'transport' => 'curl',
+		'secret' => $internalSecret,
+	));
+
+	// 11a. Curl webhook (valid 200) logs exact 1 WEBHOOK hop
+	$curlWhHold = $holdModule->createHoldOrder(1, 1, 1, array(
+		'name' => 'Curl Telemetry Buyer',
+		'email' => 'curltel@campus.ac.id',
+		'channel' => 'QRIS',
+	), 'corr-curl-wh-setup');
+	$curlWhOrderCode = (string) $curlWhHold['order']['order_code'];
+	$curlWhChargeId = (string) $curlWhHold['charge']['charge_id'];
+	$curlWhCorr = 'corr-curl-wh-dedup-001';
+	$curlWhIdemp = 'pay_paid_' . $curlWhChargeId;
+	$curlWhPayload = array(
+		'event_type' => 'PAYMENT_PAID',
+		'idempotency_key' => $curlWhIdemp,
+		'charge_id' => $curlWhChargeId,
+		'external_order_code' => $curlWhOrderCode,
+		'correlation_id' => $curlWhCorr,
+		'amount_idr' => (int) $curlWhHold['order']['total_amount_idr'],
+		'channel' => 'QRIS',
+		'paid_at' => date('Y-m-d H:i:s'),
+	);
+	$curlWhResp = $curlClient->request('SYNCPAY', 'CORE', 'POST', '/api/webhooks/syncpay', $curlWhPayload, array(
+		'secret' => $webhookSecret,
+		'protocol' => 'WEBHOOK',
+		'correlation_id' => $curlWhCorr,
+		'idempotency_key' => $curlWhIdemp,
+	));
+	ts_assert_eq(200, (int) $curlWhResp['status'], 'Curl dedup: POST /api/webhooks/syncpay returns 200');
+	$curlWhTrace = array_values(array_filter($telemetry->getOrderTrace($curlWhCorr), function (array $h): bool {
+		return $h['protocol'] === 'WEBHOOK' && $h['endpoint'] === '/api/webhooks/syncpay';
+	}));
+	ts_assert_eq(1, count($curlWhTrace), 'Curl dedup: valid TCP curl webhook logs exact 1 WEBHOOK hop');
+
+	// 11b. Curl voidTicket (200) logs exact 1 REST hop
+	$curlWhTickets = $gateModel->getTicketsByOrderCode($curlWhOrderCode);
+	$curlVoidTicketId = (string) ($curlWhTickets[0]['ticket_public_id'] ?? '');
+	$curlVoidCorr = 'corr-curl-void-dedup-001';
+	$curlVoidResp = $curlClient->request(
+		'CORE',
+		'GATE',
+		'POST',
+		'/gate/api/v1/tickets/' . $curlVoidTicketId . '/void',
+		array('staff_id' => 1),
+		array('correlation_id' => $curlVoidCorr)
+	);
+	ts_assert_eq(200, (int) $curlVoidResp['status'], 'Curl dedup: POST /gate/api/v1/tickets/{id}/void returns 200');
+	$curlVoidTrace = $telemetry->getOrderTrace($curlVoidCorr);
+	ts_assert_eq(1, count($curlVoidTrace), 'Curl dedup: TCP curl voidTicket logs exact 1 REST hop');
+
+	// 11c. local_kernel voidTicket (200) logs exact 1 REST hop
+	$localVoidHold = $holdModule->createHoldOrder(1, 1, 1, array(
+		'name' => 'Local Void Buyer',
+		'email' => 'localvoid@campus.ac.id',
+		'channel' => 'QRIS',
+	), 'corr-local-void-setup');
+	$syncpayEngine->confirmCharge((string) $localVoidHold['charge']['charge_id'], 'PAID', 'corr-local-void-setup');
+	$localVoidTickets = $gateModel->getTicketsByOrderCode((string) $localVoidHold['order']['order_code']);
+	$localVoidCorr = 'corr-local-void-dedup-001';
+	$localVoidResp = $httpClient->request(
+		'CORE',
+		'GATE',
+		'POST',
+		'/gate/api/v1/tickets/' . (string) $localVoidTickets[0]['ticket_public_id'] . '/void',
+		array('staff_id' => 1),
+		array('correlation_id' => $localVoidCorr)
+	);
+	ts_assert_eq(200, (int) $localVoidResp['status'], 'Local dedup: voidTicket via local_kernel returns 200');
+	ts_assert_eq(1, count($telemetry->getOrderTrace($localVoidCorr)), 'Local dedup: local_kernel voidTicket logs exact 1 REST hop');
+
+	// 11d. Curl 401 HMAC failures log exact 1 INVALID hop each
+	$badSig = str_repeat('0', 64);
+	$failChecks = array(
+		array('label' => 'webhook', 'src' => 'SYNCPAY', 'tgt' => 'CORE', 'method' => 'POST', 'path' => '/api/webhooks/syncpay', 'body' => array('event_type' => 'PAYMENT_PAID'), 'corr' => 'corr-curl-401-wh', 'secret' => $webhookSecret, 'proto' => 'WEBHOOK'),
+		array('label' => 'gate summary', 'src' => 'CORE', 'tgt' => 'GATE', 'method' => 'GET', 'path' => '/gate/api/v1/summary', 'body' => array(), 'corr' => 'corr-curl-401-gate', 'secret' => $internalSecret, 'proto' => 'REST'),
+		array('label' => 'core summary', 'src' => 'GATE', 'tgt' => 'CORE', 'method' => 'GET', 'path' => '/api/internal/summary', 'body' => array(), 'corr' => 'corr-curl-401-core', 'secret' => $internalSecret, 'proto' => 'REST'),
+	);
+	foreach ($failChecks as $fc)
+	{
+		$r401 = $curlClient->request($fc['src'], $fc['tgt'], $fc['method'], $fc['path'], $fc['body'], array(
+			'secret' => $fc['secret'],
+			'signature' => $badSig,
+			'correlation_id' => $fc['corr'],
+			'protocol' => $fc['proto'],
+		));
+		ts_assert_eq(401, (int) $r401['status'], 'Curl 401 dedup (' . $fc['label'] . '): returns 401');
+		$t401 = $telemetry->getOrderTrace($fc['corr']);
+		ts_assert_eq(1, count($t401), 'Curl 401 dedup (' . $fc['label'] . '): logs exact 1 hop');
+		ts_assert_eq('INVALID', $t401[0]['hmac_status'] ?? '', 'Curl 401 dedup (' . $fc['label'] . '): logs hmac_status=INVALID');
+	}
 }
+
+// =====================================================================
+// 12. Fix round 1: SmtpEmailAdapter uses base64 CTE & <=998-byte RFC 5321 lines
+// =====================================================================
+$smtpPort = 18880 + (getmypid() % 100);
+$smtpCaptureFile = sys_get_temp_dir() . '/tiketsync_smtp_cap_' . getmypid() . '.eml';
+$smtpServerScript = sys_get_temp_dir() . '/tiketsync_smtp_srv_' . getmypid() . '.php';
+file_put_contents(
+	$smtpServerScript,
+	"<?php\n"
+	. "\$srv = @stream_socket_server('tcp://127.0.0.1:{$smtpPort}', \$en, \$es);\n"
+	. "if (!\$srv) { exit(1); }\n"
+	. "for (\$connTry = 0; \$connTry < 2; \$connTry++) {\n"
+	. "  \$cli = @stream_socket_accept(\$srv, 5);\n"
+	. "  if (!\$cli) break;\n"
+	. "  fwrite(\$cli, \"220 mock.local ESMTP\\r\\n\");\n"
+	. "  \$inData = false; \$raw = ''; \$sawData = false;\n"
+	. "  while (!feof(\$cli)) {\n"
+	. "    \$line = fgets(\$cli, 65536);\n"
+	. "    if (\$line === false) break;\n"
+	. "    if (\$inData) {\n"
+	. "      if (\$line === \".\\r\\n\" || \$line === \".\\n\") { \$inData = false; \$sawData = true; fwrite(\$cli, \"250 OK\\r\\n\"); continue; }\n"
+	. "      \$raw .= \$line; continue;\n"
+	. "    }\n"
+	. "    \$cmd = strtoupper(trim(\$line));\n"
+	. "    if (strpos(\$cmd, 'EHLO') === 0) fwrite(\$cli, \"250 mock.local\\r\\n\");\n"
+	. "    elseif (strpos(\$cmd, 'MAIL FROM') === 0 || strpos(\$cmd, 'RCPT TO') === 0) fwrite(\$cli, \"250 OK\\r\\n\");\n"
+	. "    elseif (\$cmd === 'DATA') { \$inData = true; fwrite(\$cli, \"354 End data with .\\r\\n\"); }\n"
+	. "    elseif (\$cmd === 'QUIT') { fwrite(\$cli, \"221 Bye\\r\\n\"); break; }\n"
+	. "    else fwrite(\$cli, \"250 OK\\r\\n\");\n"
+	. "  }\n"
+	. "  fclose(\$cli);\n"
+	. "  if (\$sawData) { file_put_contents(" . var_export($smtpCaptureFile, true) . ", \$raw); break; }\n"
+	. "}\n"
+	. "fclose(\$srv);\n"
+);
+$smtpProc = proc_open(
+	array(PHP_BINARY, $smtpServerScript),
+	array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+	$smtpPipes
+);
+usleep(200000);
+
+$smtpAdapter = new SmtpEmailAdapter($ticketSigner, array(
+	'host' => '127.0.0.1',
+	'port' => $smtpPort,
+	'crypto' => 'none',
+	'from_email' => 'tiket@tiketsync.local',
+	'from_name' => 'TiketSync',
+	'timeout' => 3,
+));
+$samplePublicId = TicketSignerModule::generatePublicId();
+$smtpRes = $smtpAdapter->send(array(
+	'order_code' => 'ORD-SMTP-BASE64-01',
+	'recipient' => 'rina@campus.ac.id',
+	'subject' => 'E-Tiket Soundwave 2027',
+	'payload_json' => json_encode(array(
+		'order_code' => 'ORD-SMTP-BASE64-01',
+		'event_title' => 'Soundwave Campus Fest 2027',
+		'tier_name' => 'Regular',
+		'holder_name' => 'Rina Maharani',
+		'ticket_public_ids' => array($samplePublicId),
+	)),
+));
+if (is_resource($smtpProc))
+{
+	foreach ($smtpPipes as $sp) { if (is_resource($sp)) fclose($sp); }
+	proc_close($smtpProc);
+}
+ts_assert($smtpRes['ok'] === true && (int) $smtpRes['http_status'] === 250, 'SMTP mock: SmtpEmailAdapter::send() succeeds with 250');
+$rawMime = is_file($smtpCaptureFile) ? (string) file_get_contents($smtpCaptureFile) : '';
+ts_assert(stripos($rawMime, 'Content-Transfer-Encoding: base64') !== false, 'SMTP mock: MIME header sets Content-Transfer-Encoding: base64');
+$mimeParts = explode("\r\n\r\n", $rawMime, 2);
+$mimeBody = isset($mimeParts[1]) ? $mimeParts[1] : '';
+$maxLineLen = 0;
+foreach (explode("\r\n", $mimeBody) as $bodyLine)
+{
+	$len = strlen($bodyLine);
+	if ($len > $maxLineLen)
+	{
+		$maxLineLen = $len;
+	}
+}
+ts_assert($mimeBody !== '' && $maxLineLen <= 76 && $maxLineLen <= 998, 'SMTP mock: every base64 MIME body line <= 76 bytes (strictly <= 998 RFC 5321 limit, max=' . $maxLineLen . ')');
+$decodedHtml = base64_decode(preg_replace('/\s+/', '', $mimeBody), true);
+ts_assert(is_string($decodedHtml) && strpos($decodedHtml, '<svg') !== false && strpos($decodedHtml, '<rect') !== false, 'SMTP mock: base64-decoded HTML preserves inline pure-SVG QR');
+@unlink($smtpCaptureFile);
+@unlink($smtpServerScript);
 
 if (is_resource($proc))
 {

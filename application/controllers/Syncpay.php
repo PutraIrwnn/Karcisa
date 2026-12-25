@@ -343,6 +343,7 @@ class Syncpay extends MY_Controller
 		));
 
 		$this->output->set_header('X-Hmac-Status: INVALID');
+		$this->output->set_header('X-Telemetry-Logged: 1');
 		$this->jsonResponse(401, array('error' => $verdict['reason']));
 		return false;
 	}
