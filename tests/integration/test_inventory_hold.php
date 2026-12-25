@@ -210,6 +210,45 @@ ts_assert($resGwThrow['ok'] === false && $resGwThrow['http_status'] >= 500, 'Tes
 ts_assert_eq('CANCELLED', $resGwThrow['order']['status'], 'Test 5b: compensating TX2 marks order CANCELLED on throw');
 ts_assert_eq(0, (int) getTierRow($mysqli, $testTierId)['held_quota'], 'Test 5b: held_quota restored to 0 on throw');
 
+// 5c. If order expires/reclaims during slow gateway createCharge(), TX2 returns 409 order_no_longer_held
+resetTierQuota($mysqli, $testTierId, 5, 0, 0);
+$fakeGateway->createHandler = function (array $orderPayload) use ($mysqli, $module, $testTierId) {
+	$expTime = date('Y-m-d H:i:s', time() - 60);
+	$code = (string) $orderPayload['external_order_code'];
+	$s = $mysqli->prepare('UPDATE core_orders SET hold_expires_at = ? WHERE order_code = ?');
+	$s->bind_param('ss', $expTime, $code);
+	$s->execute();
+	$s->close();
+
+	$module->reclaimExpiredForTier($testTierId, date('Y-m-d H:i:s'));
+
+	$chargeId = bin2hex(random_bytes(16));
+	return array(
+		'ok' => true,
+		'http_status' => 201,
+		'charge' => array(
+			'charge_id' => $chargeId,
+			'external_order_code' => $code,
+			'status' => 'PENDING',
+		),
+		'error' => null,
+	);
+};
+$resTx2Race = $module->createHoldOrder($testEventId, $testTierId, 2, $buyer, 'corr-hold-tx2-race');
+ts_assert(
+	$resTx2Race['ok'] === false
+		&& $resTx2Race['http_status'] === 409
+		&& $resTx2Race['error'] === 'order_no_longer_held',
+	'Test 5c: createHoldOrder returns 409 order_no_longer_held when expired before TX2'
+);
+ts_assert(
+	is_array($resTx2Race['order'])
+		&& $resTx2Race['order']['status'] === 'EXPIRED'
+		&& $resTx2Race['order']['payment_charge_id'] === null
+		&& (int) getTierRow($mysqli, $testTierId)['held_quota'] === 0,
+	'Test 5c: expired order keeps status EXPIRED, null payment_charge_id, and held_quota=0'
+);
+
 // Reset fake gateway to success and create a valid order for tests 6 & 7 + reconcile tests
 $fakeGateway->createHandler = null;
 $orderRes = $module->createHoldOrder($testEventId, $testTierId, 2, $buyer, 'corr-access-1');
@@ -407,13 +446,42 @@ if ($serverUp)
 	$recTamper = $httpReq('POST', '/order/' . rawurlencode($httpCode) . '/reconcile?k=' . rawurlencode($httpTampered), $csrfCookies, $csrfBody);
 	ts_assert_eq(403, $recTamper['status'], 'HTTP Test 7: POST /order/{code}/reconcile with tampered ?k= returns 403');
 
+	// Test 7 (HTTP): valid cookie + tampered ?k= returns 200 and does NOT overwrite the valid cookie
+	$validCookieJar = array('ts_order_' . $httpCode => $httpToken);
+	$showWithTamperedQ = $httpReq('GET', '/order/' . rawurlencode($httpCode) . '?k=' . rawurlencode($httpTampered), $validCookieJar);
+	ts_assert_eq(200, $showWithTamperedQ['status'], 'HTTP Fix 1: GET /order/{code}?k=tampered with valid cookie returns 200');
+	ts_assert(
+		preg_match('/^Set-Cookie:\s*' . preg_quote('ts_order_' . $httpCode, '/') . '=/im', $showWithTamperedQ['headers']) !== 1,
+		'HTTP Fix 1: tampered ?k= does NOT overwrite existing valid order cookie'
+	);
+	$stAfterTamperedShow = $httpReq('GET', '/order/' . rawurlencode($httpCode) . '/status', $validCookieJar);
+	ts_assert_eq(200, $stAfterTamperedShow['status'], 'HTTP Fix 1: subsequent /status polling still returns 200');
+
 	// Smoke check GET / and GET /event/{slug} render cleanly
 	$catResp = $httpReq('GET', '/');
 	ts_assert_eq(200, $catResp['status'], 'HTTP: GET / renders 200');
 	ts_assert(strpos($catResp['body'], 'Soundwave Campus Fest 2027') !== false, 'HTTP: GET / lists seeded event');
 
-	$evResp = $httpReq('GET', '/event/soundwave-campus-fest-2027');
-	ts_assert_eq(200, $evResp['status'], 'HTTP: GET /event/{slug} renders 200');
+	// Fix 3 (HTTP): GET /event/{slug} skips FOR UPDATE tier locks when no expired holds exist
+	$lockConn = tiketsync_test_db(true);
+	$lockConn->begin_transaction();
+	$lockConn->query('SELECT id FROM core_ticket_tiers WHERE event_id = 1 FOR UPDATE');
+
+	$evCh = curl_init('http://127.0.0.1:' . $port . '/event/soundwave-campus-fest-2027');
+	curl_setopt($evCh, CURLOPT_RETURNTRANSFER, true);
+	curl_setopt($evCh, CURLOPT_TIMEOUT, 2);
+	$evBody = curl_exec($evCh);
+	$evStatus = (int) curl_getinfo($evCh, CURLINFO_HTTP_CODE);
+	$evErr = curl_error($evCh);
+	curl_close($evCh);
+
+	$lockConn->rollback();
+	$lockConn->close();
+
+	ts_assert(
+		$evStatus === 200 && $evErr === '' && strpos((string) $evBody, 'Soundwave Campus Fest 2027') !== false,
+		'HTTP Fix 3: GET /event/{slug} returns 200 without blocking on FOR UPDATE tier locks when no expired holds exist'
+	);
 }
 
 if (is_resource($proc))

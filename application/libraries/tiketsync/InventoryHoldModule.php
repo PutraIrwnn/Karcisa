@@ -283,6 +283,8 @@ class InventoryHoldModule
 		// TX2: persist payment_charge_id on success, or compensate (CANCELLED + restore held_quota) on failure.
 		if ($chargeOk)
 		{
+			$stillHeld = false;
+			$lockedOrder = null;
 			try
 			{
 				$this->model->beginTransaction();
@@ -290,7 +292,11 @@ class InventoryHoldModule
 				$lockedOrder = $this->model->getOrderByIdForUpdate((int) $order['id']);
 				if ($lockedOrder !== null && $lockedOrder['status'] === 'HELD')
 				{
-					$this->model->setOrderPaymentChargeId((int) $lockedOrder['id'], (string) $charge['charge_id']);
+					if ( ! $this->model->setOrderPaymentChargeId((int) $lockedOrder['id'], (string) $charge['charge_id']))
+					{
+						throw new RuntimeException('Failed updating payment_charge_id for HELD order.');
+					}
+					$stillHeld = true;
 				}
 				$this->model->commit();
 			}
@@ -298,6 +304,12 @@ class InventoryHoldModule
 			{
 				$this->model->rollback();
 				return $this->fail(500, 'failed_saving_charge_id', $order);
+			}
+
+			if ( ! $stillHeld)
+			{
+				$latestOrder = ($lockedOrder !== null) ? $lockedOrder : $this->model->getOrderById((int) $order['id']);
+				return $this->fail(409, 'order_no_longer_held', $latestOrder);
 			}
 
 			$updatedOrder = $this->model->getOrderById((int) $order['id']);

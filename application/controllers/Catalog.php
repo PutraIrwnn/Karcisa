@@ -62,12 +62,25 @@ class Catalog extends MY_Controller
 			return;
 		}
 
+		$eventTierIds = array();
 		foreach ($event['tiers'] as $tier)
 		{
-			$this->holdModule->reclaimExpiredForTier((int) $tier['id']);
+			$eventTierIds[] = (int) $tier['id'];
 		}
 
-		$event = $this->coreModel->getPublishedEventWithTiersBySlug($cleanSlug);
+		$expiredTierIds = array_intersect(
+			$this->coreModel->getTierIdsWithExpiredHolds(date('Y-m-d H:i:s')),
+			$eventTierIds
+		);
+		if (count($expiredTierIds) > 0)
+		{
+			foreach ($expiredTierIds as $tierId)
+			{
+				$this->holdModule->reclaimExpiredForTier((int) $tierId);
+			}
+			$event = $this->coreModel->getPublishedEventWithTiersBySlug($cleanSlug);
+		}
+
 		$this->load->view('buyer/event_checkout', array(
 			'event' => $event,
 			'csrf_name' => $this->security->get_csrf_token_name(),

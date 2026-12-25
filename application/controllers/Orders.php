@@ -57,8 +57,10 @@ class Orders extends MY_Controller
 			return;
 		}
 
-		// Promote a verified cross-device ?k= token into an HttpOnly cookie for clean polling.
-		if ($queryToken !== null && $queryToken !== '' && ($cookieToken === null || ! hash_equals($cookieToken, $queryToken)))
+		// Promote only an independently verified ?k= token into the HttpOnly cookie.
+		if ($queryToken !== null && $queryToken !== ''
+			&& $this->holdModule->authorizeOrderAccess($order, null, $queryToken)
+			&& ($cookieToken === null || ! hash_equals($cookieToken, $queryToken)))
 		{
 			setcookie(
 				'ts_order_' . $orderCode,
