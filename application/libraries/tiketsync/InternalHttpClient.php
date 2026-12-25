@@ -277,7 +277,7 @@ class InternalHttpClient
 			$error = $resp['error'];
 			$latencyMs = (int) round((microtime(true) - $start) * 1000);
 			$respHeaders = $resp['headers'];
-			$hmacStatus = $this->inferHmacStatus($status, $respJson, $respHeaders);
+			$hmacStatus = self::inferHmacStatus($status, $respJson, $respHeaders);
 			$idempStatus = $this->inferIdempotencyStatus($status, $respJson, $respHeaders, $idempotencyKey);
 			$alreadyLogged = false;
 		}
@@ -285,10 +285,6 @@ class InternalHttpClient
 		if ($idempStatus === 'NA')
 		{
 			$idempStatus = $this->inferIdempotencyStatus($status, $respJson, $respHeaders, $idempotencyKey);
-		}
-		if ($hmacStatus === 'NA' && $status > 0)
-		{
-			$hmacStatus = $this->inferHmacStatus($status, $respJson, $respHeaders);
 		}
 
 		$shouldLog = array_key_exists('log_telemetry', $opts) ? (bool) $opts['log_telemetry'] : $this->logTelemetry;
@@ -506,7 +502,7 @@ class InternalHttpClient
 		return $parsed;
 	}
 
-	private function inferHmacStatus(int $status, ?array $respJson, array $respHeaders): string
+	public static function inferHmacStatus(int $status, ?array $respJson, array $respHeaders): string
 	{
 		$hdr = HmacSigner::getHeader($respHeaders, 'X-Hmac-Status');
 		if ($hdr !== null)
@@ -518,16 +514,28 @@ class InternalHttpClient
 			}
 		}
 
-		if ($status === 401 && is_array($respJson))
+		if ($status === 401)
 		{
-			$err = strtolower((string) ($respJson['error'] ?? ''));
-			if (strpos($err, 'signature') !== false || strpos($err, 'timestamp') !== false || strpos($err, 'header') !== false)
+			if (is_array($respJson))
 			{
-				return 'INVALID';
+				$err = strtolower((string) ($respJson['error'] ?? ''));
+				foreach (array('secret', 'hmac', 'missing_', 'signature', 'timestamp', 'header') as $needle)
+				{
+					if (strpos($err, $needle) !== false)
+					{
+						return 'INVALID';
+					}
+				}
 			}
+			return 'NA';
 		}
 
-		if ($status >= 200 && $status < 500 && $status !== 404)
+		if ($status === 403)
+		{
+			return 'NA';
+		}
+
+		if ($status >= 200 && $status < 300)
 		{
 			return 'VALID';
 		}

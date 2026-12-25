@@ -362,5 +362,49 @@ $curlClient = new InternalHttpClient($telemetry, $kernel, array(
 $curlResp = $curlClient->request('CORE', 'SYNCPAY', 'GET', '/syncpay/api/v1/charges/nonexistent', array(), array('correlation_id' => 'corr-curl-err-01'));
 ts_assert($curlResp['transport'] === 'curl' && $curlResp['status'] === 0 && ! empty($curlResp['error']), 'InternalHttpClient uses real curl transport and reports connection error cleanly');
 
+// 12. verify_hmac => false on local_kernel preserves hmac_status='NA' in eai_wire_logs
+$kernel->registerRoute('GET', '/api/internal/unverified', function () {
+	return array('status' => 200, 'json' => array('ok' => true));
+}, array('verify_hmac' => false));
+$unverResp = $client->request('CORE', 'CORE', 'GET', '/api/internal/unverified', array(), array('correlation_id' => 'corr-unver-01'));
+$unverTrace = $telemetry->getOrderTrace('corr-unver-01');
+ts_assert(
+	$unverResp['status'] === 200 && count($unverTrace) === 1 && $unverTrace[0]['hmac_status'] === 'NA',
+	'verify_hmac => false route on local_kernel preserves hmac_status=NA in eai_wire_logs'
+);
+
+// 13. inferHmacStatus() only infers VALID for 2xx (or explicit header), treats auth/HMAC 401s as INVALID, and 403/302 as NA
+ts_assert(
+	InternalHttpClient::inferHmacStatus(401, array('error' => 'missing_secret'), array()) === 'INVALID',
+	'inferHmacStatus returns INVALID for 401 {"error":"missing_secret"}'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(401, array('error' => 'invalid_hmac'), array()) === 'INVALID',
+	'inferHmacStatus returns INVALID for 401 {"error":"invalid_hmac"}'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(401, array('error' => 'unauthorized'), array()) === 'NA'
+	&& InternalHttpClient::inferHmacStatus(401, null, array()) === 'NA',
+	'inferHmacStatus returns NA for non-HMAC 401 and non-JSON 401'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(403, array('error' => 'forbidden'), array()) === 'NA',
+	'inferHmacStatus returns NA for 403'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(302, null, array()) === 'NA',
+	'inferHmacStatus returns NA for 302'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(200, array('ok' => true), array()) === 'VALID'
+	&& InternalHttpClient::inferHmacStatus(201, array('ok' => true), array()) === 'VALID',
+	'inferHmacStatus returns VALID for 2xx responses'
+);
+ts_assert(
+	InternalHttpClient::inferHmacStatus(403, null, array('X-Hmac-Status' => 'NA')) === 'NA'
+	&& InternalHttpClient::inferHmacStatus(200, null, array('X-Hmac-Status' => 'INVALID')) === 'INVALID',
+	'inferHmacStatus honors explicit X-Hmac-Status header'
+);
+
 $db->close();
 ts_test_summary();
