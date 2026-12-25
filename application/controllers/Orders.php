@@ -1,0 +1,213 @@
+<?php
+defined('BASEPATH') OR exit('No direct script access allowed');
+
+require_once APPPATH . 'models/Core_model.php';
+require_once APPPATH . 'models/Eai_model.php';
+require_once APPPATH . 'libraries/tiketsync/HmacSigner.php';
+require_once APPPATH . 'libraries/tiketsync/EaiTelemetryModule.php';
+require_once APPPATH . 'libraries/tiketsync/InternalHttpClient.php';
+require_once APPPATH . 'libraries/tiketsync/PaymentGatewaySeam.php';
+require_once APPPATH . 'libraries/tiketsync/SyncPayLocalAdapter.php';
+require_once APPPATH . 'libraries/tiketsync/InventoryHoldModule.php';
+
+#[AllowDynamicProperties]
+class Orders extends MY_Controller
+{
+	/** @var Core_model */
+	private $coreModel;
+
+	/** @var InventoryHoldModule */
+	private $holdModule;
+
+	public function __construct()
+	{
+		parent::__construct();
+		$this->coreModel = new Core_model();
+		$eaiModel = new Eai_model();
+		$telemetry = new EaiTelemetryModule($eaiModel);
+		$httpClient = new InternalHttpClient($telemetry);
+		$gateway = new SyncPayLocalAdapter($httpClient);
+		$this->holdModule = new InventoryHoldModule($this->coreModel, $gateway);
+	}
+
+	/**
+	 * GET /order/{order_code} — Minimal order/pass HTML view guarded by HttpOnly cookie or ?k= HMAC.
+	 */
+	public function show(string $orderCode = ''): void
+	{
+		if ( ! $this->isValidOrderCode($orderCode))
+		{
+			show_404();
+			return;
+		}
+
+		$order = $this->coreModel->getOrderWithDetailsByCode($orderCode);
+		if ($order === null)
+		{
+			show_404();
+			return;
+		}
+
+		$cookieToken = $this->readCookieToken($orderCode);
+		$queryToken = $this->readQueryToken();
+		if ( ! $this->holdModule->authorizeOrderAccess($order, $cookieToken, $queryToken))
+		{
+			$this->output->set_status_header(403);
+			show_error('Tautan pesanan tidak valid atau akses ditolak.', 403, 'Akses Ditolak');
+			return;
+		}
+
+		// Promote a verified cross-device ?k= token into an HttpOnly cookie for clean polling.
+		if ($queryToken !== null && $queryToken !== '' && ($cookieToken === null || ! hash_equals($cookieToken, $queryToken)))
+		{
+			setcookie(
+				'ts_order_' . $orderCode,
+				$queryToken,
+				array(
+					'expires' => time() + 86400,
+					'path' => '/',
+					'secure' => is_https_request($_SERVER),
+					'httponly' => true,
+					'samesite' => 'Lax',
+				)
+			);
+		}
+
+		$nowSql = date('Y-m-d H:i:s');
+		if ($order['status'] === 'HELD' && $order['hold_expires_at'] <= $nowSql)
+		{
+			$this->holdModule->reclaimExpiredForTier((int) $order['tier_id'], $nowSql);
+			$order = $this->coreModel->getOrderWithDetailsByCode($orderCode);
+		}
+
+		$this->load->view('buyer/order_pass', array(
+			'order' => $order,
+			'csrf_name' => $this->security->get_csrf_token_name(),
+			'csrf_hash' => $this->security->get_csrf_hash(),
+		));
+	}
+
+	/**
+	 * GET /order/{order_code}/status — Pure read-only status poller (never dispatches outbox).
+	 */
+	public function status(string $orderCode = ''): void
+	{
+		if ( ! $this->isValidOrderCode($orderCode))
+		{
+			$this->jsonResponse(404, array('error' => 'order_not_found'));
+			return;
+		}
+
+		$order = $this->coreModel->getOrderByCode($orderCode);
+		if ($order === null)
+		{
+			$this->jsonResponse(404, array('error' => 'order_not_found'));
+			return;
+		}
+
+		$cookieToken = $this->readCookieToken($orderCode);
+		$queryToken = $this->readQueryToken();
+		if ( ! $this->holdModule->authorizeOrderAccess($order, $cookieToken, $queryToken))
+		{
+			$this->jsonResponse(403, array(
+				'error' => 'forbidden',
+				'message' => 'Akses pesanan ditolak.',
+			));
+			return;
+		}
+
+		$this->jsonResponse(200, array(
+			'order_code' => (string) $order['order_code'],
+			'status' => (string) $order['status'],
+			'qty' => (int) $order['qty'],
+			'issued_ticket_count' => (int) $order['issued_ticket_count'],
+			'total_amount_idr' => (int) $order['total_amount_idr'],
+			'payment_charge_id' => $order['payment_charge_id'],
+			'hold_expires_at' => (string) $order['hold_expires_at'],
+			'paid_at' => $order['paid_at'],
+			'correlation_id' => (string) $order['correlation_id'],
+		));
+	}
+
+	/**
+	 * POST /order/{order_code}/reconcile — Reconciles charge status with SyncPay.
+	 */
+	public function reconcile(string $orderCode = ''): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'POST')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		if ( ! $this->isValidOrderCode($orderCode))
+		{
+			$this->jsonResponse(404, array('error' => 'order_not_found'));
+			return;
+		}
+
+		$order = $this->coreModel->getOrderByCode($orderCode);
+		if ($order === null)
+		{
+			$this->jsonResponse(404, array('error' => 'order_not_found'));
+			return;
+		}
+
+		$cookieToken = $this->readCookieToken($orderCode);
+		$queryToken = $this->readQueryToken();
+		if ( ! $this->holdModule->authorizeOrderAccess($order, $cookieToken, $queryToken))
+		{
+			$this->jsonResponse(403, array(
+				'error' => 'forbidden',
+				'message' => 'Akses pesanan ditolak.',
+			));
+			return;
+		}
+
+		$corrId = (string) ($order['correlation_id'] !== '' ? $order['correlation_id'] : ('corr-' . bin2hex(random_bytes(6))));
+		$result = $this->holdModule->reconcileOrder($orderCode, $corrId, $this->getReconcileFulfillCallback());
+		$freshOrder = $result['order'];
+
+		$this->jsonResponse((int) $result['http_status'], array(
+			'ok' => (bool) $result['ok'],
+			'action' => (string) $result['action'],
+			'order_code' => $orderCode,
+			'status' => $freshOrder !== null ? (string) $freshOrder['status'] : null,
+			'issued_ticket_count' => $freshOrder !== null ? (int) $freshOrder['issued_ticket_count'] : 0,
+			'charge_status' => is_array($result['charge']) ? ($result['charge']['status'] ?? null) : null,
+			'error' => $result['error'],
+		));
+	}
+
+	/**
+	 * Extension hook for Task 5 to wire WebhookReceiverModule on PAID reconciliation.
+	 */
+	protected function getReconcileFulfillCallback(): ?callable
+	{
+		return null;
+	}
+
+	private function isValidOrderCode(string $orderCode): bool
+	{
+		return preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) === 1;
+	}
+
+	private function readCookieToken(string $orderCode): ?string
+	{
+		$cookieName = 'ts_order_' . $orderCode;
+		if ( ! isset($_COOKIE[$cookieName]) || ! is_string($_COOKIE[$cookieName]))
+		{
+			return null;
+		}
+		return $_COOKIE[$cookieName];
+	}
+
+	private function readQueryToken(): ?string
+	{
+		if ( ! isset($_GET['k']) || ! is_string($_GET['k']))
+		{
+			return null;
+		}
+		return $_GET['k'];
+	}
+}

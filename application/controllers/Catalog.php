@@ -1,0 +1,231 @@
+<?php
+defined('BASEPATH') OR exit('No direct script access allowed');
+
+require_once APPPATH . 'models/Core_model.php';
+require_once APPPATH . 'models/Eai_model.php';
+require_once APPPATH . 'libraries/tiketsync/HmacSigner.php';
+require_once APPPATH . 'libraries/tiketsync/EaiTelemetryModule.php';
+require_once APPPATH . 'libraries/tiketsync/InternalHttpClient.php';
+require_once APPPATH . 'libraries/tiketsync/PaymentGatewaySeam.php';
+require_once APPPATH . 'libraries/tiketsync/SyncPayLocalAdapter.php';
+require_once APPPATH . 'libraries/tiketsync/InventoryHoldModule.php';
+
+#[AllowDynamicProperties]
+class Catalog extends MY_Controller
+{
+	/** @var Core_model */
+	private $coreModel;
+
+	/** @var InventoryHoldModule */
+	private $holdModule;
+
+	public function __construct()
+	{
+		parent::__construct();
+		$this->coreModel = new Core_model();
+		$eaiModel = new Eai_model();
+		$telemetry = new EaiTelemetryModule($eaiModel);
+		$httpClient = new InternalHttpClient($telemetry);
+		$gateway = new SyncPayLocalAdapter($httpClient);
+		$this->holdModule = new InventoryHoldModule($this->coreModel, $gateway);
+	}
+
+	/**
+	 * GET / — Public event catalog with inline expired-hold reclamation.
+	 */
+	public function index(): void
+	{
+		$this->holdModule->reclaimAllExpired();
+		$events = $this->coreModel->getPublishedEventsWithTiers();
+
+		$this->load->view('buyer/catalog', array(
+			'events' => $events,
+		));
+	}
+
+	/**
+	 * GET /event/{slug} — Event detail and express checkout form.
+	 */
+	public function event(string $slug = ''): void
+	{
+		$cleanSlug = trim($slug);
+		if ($cleanSlug === '' || preg_match('/^[a-zA-Z0-9_-]{1,64}$/', $cleanSlug) !== 1)
+		{
+			show_404();
+			return;
+		}
+
+		$event = $this->coreModel->getPublishedEventWithTiersBySlug($cleanSlug);
+		if ($event === null)
+		{
+			show_404();
+			return;
+		}
+
+		foreach ($event['tiers'] as $tier)
+		{
+			$this->holdModule->reclaimExpiredForTier((int) $tier['id']);
+		}
+
+		$event = $this->coreModel->getPublishedEventWithTiersBySlug($cleanSlug);
+		$this->load->view('buyer/event_checkout', array(
+			'event' => $event,
+			'csrf_name' => $this->security->get_csrf_token_name(),
+			'csrf_hash' => $this->security->get_csrf_hash(),
+			'error' => null,
+		));
+	}
+
+	/**
+	 * POST /checkout — Hold inventory, create SyncPay charge, set HttpOnly order cookie, redirect.
+	 */
+	public function checkout(): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'POST')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		$eventId = (int) $this->input->post('event_id', true);
+		$tierId = (int) $this->input->post('tier_id', true);
+		$qty = (int) $this->input->post('qty', true);
+		$buyer = array(
+			'name' => (string) $this->input->post('buyer_name', true),
+			'email' => (string) $this->input->post('buyer_email', true),
+			'phone' => (string) $this->input->post('buyer_phone', true),
+			'channel' => (string) ($this->input->post('channel', true) ?: 'QRIS'),
+		);
+
+		$corrId = 'corr-' . bin2hex(random_bytes(6));
+		$result = $this->holdModule->createHoldOrder($eventId, $tierId, $qty, $buyer, $corrId);
+		$wantsJson = $this->wantsJsonResponse();
+
+		if ( ! $result['ok'])
+		{
+			$status = (int) $result['http_status'];
+			$errorCode = (string) ($result['error'] ?? 'checkout_failed');
+
+			if ($wantsJson)
+			{
+				$this->jsonResponse($status, array(
+					'ok' => false,
+					'error' => $errorCode,
+					'message' => $this->humanErrorMessage($errorCode),
+				));
+				return;
+			}
+
+			$event = ($eventId > 0) ? $this->coreModel->getEventById($eventId) : null;
+			$eventFull = ($event !== null && ($event['status'] ?? '') === 'PUBLISHED')
+				? $this->coreModel->getPublishedEventWithTiersBySlug((string) $event['slug'])
+				: null;
+
+			$this->output->set_status_header($status);
+			if ($eventFull !== null)
+			{
+				$this->load->view('buyer/event_checkout', array(
+					'event' => $eventFull,
+					'csrf_name' => $this->security->get_csrf_token_name(),
+					'csrf_hash' => $this->security->get_csrf_hash(),
+					'error' => $this->humanErrorMessage($errorCode),
+				));
+				return;
+			}
+
+			echo htmlspecialchars($this->humanErrorMessage($errorCode), ENT_QUOTES, 'UTF-8');
+			return;
+		}
+
+		$order = $result['order'];
+		$charge = $result['charge'];
+		$orderCode = (string) $order['order_code'];
+		$accessToken = (string) $result['access_token'];
+
+		// HttpOnly; SameSite=Lax cookie authorizing /order/{code}, /status, and /reconcile
+		setcookie(
+			'ts_order_' . $orderCode,
+			$accessToken,
+			array(
+				'expires' => time() + 86400,
+				'path' => '/',
+				'secure' => is_https_request($_SERVER),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			)
+		);
+
+		$chargeId = (string) ($charge['charge_id'] ?? '');
+		$checkoutUrl = $this->resolveSafeCheckoutUrl((string) ($charge['checkout_url'] ?? ''), $chargeId);
+
+		if ($wantsJson)
+		{
+			$this->jsonResponse(201, array(
+				'ok' => true,
+				'order_code' => $orderCode,
+				'status' => (string) $order['status'],
+				'charge_id' => $chargeId,
+				'checkout_url' => $checkoutUrl,
+				'order_url' => base_url('order/' . rawurlencode($orderCode)),
+				'hold_expires_at' => (string) $order['hold_expires_at'],
+			));
+			return;
+		}
+
+		redirect($checkoutUrl);
+	}
+
+	private function resolveSafeCheckoutUrl(string $rawUrl, string $chargeId): string
+	{
+		$fallback = base_url('syncpay/pay/' . rawurlencode($chargeId));
+		$trimmed = trim($rawUrl);
+		if ($trimmed === '')
+		{
+			return $fallback;
+		}
+
+		if ($trimmed[0] === '/')
+		{
+			return base_url(ltrim($trimmed, '/'));
+		}
+
+		$parts = parse_url($trimmed);
+		$baseParts = parse_url(base_url());
+		if (is_array($parts) && is_array($baseParts)
+			&& isset($parts['scheme'], $parts['host'], $baseParts['host'])
+			&& in_array(strtolower((string) $parts['scheme']), array('http', 'https'), true)
+			&& strtolower((string) $parts['host']) === strtolower((string) $baseParts['host']))
+		{
+			return $trimmed;
+		}
+
+		return $fallback;
+	}
+
+	private function wantsJsonResponse(): bool
+	{
+		$accept = (string) $this->input->get_request_header('Accept', true);
+		return stripos($accept, 'application/json') !== false || $this->input->is_ajax_request();
+	}
+
+	private function humanErrorMessage(string $errorCode): string
+	{
+		switch ($errorCode)
+		{
+			case 'invalid_qty':
+				return 'Jumlah tiket harus antara 1 sampai 4 per pesanan.';
+			case 'invalid_buyer_name':
+				return 'Nama lengkap pembeli wajib diisi.';
+			case 'invalid_buyer_email':
+				return 'Alamat email pembeli tidak valid.';
+			case 'insufficient_quota':
+				return 'Sisa kuota tidak mencukupi untuk jumlah yang dipilih. Silakan kurangi jumlah atau pilih tier lain.';
+			case 'tier_not_found':
+				return 'Tier tiket tidak ditemukan.';
+			case 'event_not_published':
+				return 'Acara ini tidak sedang dibuka untuk pemesanan.';
+			default:
+				return 'Pembuatan tagihan pembayaran gagal. Kuota Anda telah dikembalikan, silakan coba lagi.';
+		}
+	}
+}

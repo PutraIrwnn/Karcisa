@@ -1,0 +1,912 @@
+<?php
+if (PHP_SAPI !== 'cli' && ! defined('BASEPATH'))
+{
+	exit('No direct script access allowed');
+}
+
+if ( ! class_exists('TiketSync_Core_model_base', false))
+{
+	if (class_exists('CI_Model', false))
+	{
+		#[AllowDynamicProperties]
+		class TiketSync_Core_model_base extends CI_Model {}
+	}
+	else
+	{
+		class TiketSync_Core_model_base
+		{
+			public function __construct() {}
+		}
+	}
+}
+
+/**
+ * Strict Core & Inventory model: ONLY accesses core_* tables.
+ * Works inside CodeIgniter 3 and directly in PHP CLI tests via optional mysqli injection.
+ */
+#[AllowDynamicProperties]
+class Core_model extends TiketSync_Core_model_base
+{
+	/** @var mysqli|null */
+	private $conn = null;
+
+	public function __construct(?mysqli $mysqli = null)
+	{
+		parent::__construct();
+		$this->conn = $mysqli;
+	}
+
+	private function getMysqli(): mysqli
+	{
+		if ($this->conn instanceof mysqli)
+		{
+			return $this->conn;
+		}
+
+		if (function_exists('get_instance'))
+		{
+			$ci = get_instance();
+			if (is_object($ci) && isset($ci->db) && isset($ci->db->conn_id) && $ci->db->conn_id instanceof mysqli)
+			{
+				return $ci->db->conn_id;
+			}
+		}
+
+		throw new RuntimeException('No mysqli connection available for Core_model.');
+	}
+
+	public function beginTransaction(): void
+	{
+		$mysqli = $this->getMysqli();
+		if ( ! $mysqli->begin_transaction())
+		{
+			throw new RuntimeException('Failed starting transaction: ' . $mysqli->error);
+		}
+	}
+
+	public function commit(): void
+	{
+		$mysqli = $this->getMysqli();
+		if ( ! $mysqli->commit())
+		{
+			throw new RuntimeException('Failed committing transaction: ' . $mysqli->error);
+		}
+	}
+
+	public function rollback(): void
+	{
+		$mysqli = $this->getMysqli();
+		@$mysqli->rollback();
+	}
+
+	/**
+	 * Fetch all PUBLISHED events with nested tiers and computed available_quota.
+	 */
+	public function getPublishedEventsWithTiers(): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` "
+			. "FROM `core_events` WHERE `status` = 'PUBLISHED' ORDER BY `event_date` ASC, `id` ASC";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing published events query: ' . $mysqli->error);
+		}
+		$events = $this->fetchEventRows($stmt);
+		$stmt->close();
+
+		if (count($events) === 0)
+		{
+			return array();
+		}
+
+		$eventIds = array();
+		foreach ($events as $ev)
+		{
+			$eventIds[] = (int) $ev['id'];
+		}
+
+		$tiersByEvent = $this->getTiersByEventIds($eventIds);
+		foreach ($events as &$ev)
+		{
+			$evId = (int) $ev['id'];
+			$ev['tiers'] = isset($tiersByEvent[$evId]) ? $tiersByEvent[$evId] : array();
+		}
+		unset($ev);
+
+		return $events;
+	}
+
+	public function getPublishedEventWithTiersBySlug(string $slug): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` "
+			. "FROM `core_events` WHERE `slug` = ? AND `status` = 'PUBLISHED' LIMIT 1";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing event-by-slug query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $slug);
+		$rows = $this->fetchEventRows($stmt);
+		$stmt->close();
+
+		if (count($rows) === 0)
+		{
+			return null;
+		}
+
+		$event = $rows[0];
+		$tiersByEvent = $this->getTiersByEventIds(array((int) $event['id']));
+		$event['tiers'] = isset($tiersByEvent[(int) $event['id']]) ? $tiersByEvent[(int) $event['id']] : array();
+
+		return $event;
+	}
+
+	public function getEventById(int $eventId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` '
+			. 'FROM `core_events` WHERE `id` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing event-by-id query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $eventId);
+		$rows = $this->fetchEventRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	/**
+	 * Lock a ticket tier row FOR UPDATE (must be acquired BEFORE core_orders FOR UPDATE).
+	 */
+	public function getTierByIdAndEventForUpdate(int $tierId, int $eventId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order` '
+			. 'FROM `core_ticket_tiers` WHERE `id` = ? AND `event_id` = ? LIMIT 1 FOR UPDATE';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing locked tier query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('ii', $tierId, $eventId);
+		$rows = $this->fetchTierRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	/**
+	 * Lock a ticket tier row FOR UPDATE by tier ID (must be acquired BEFORE core_orders FOR UPDATE).
+	 */
+	public function getTierByIdForUpdate(int $tierId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order` '
+			. 'FROM `core_ticket_tiers` WHERE `id` = ? LIMIT 1 FOR UPDATE';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing locked tier-by-id query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $tierId);
+		$rows = $this->fetchTierRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	public function getTierById(int $tierId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order` '
+			. 'FROM `core_ticket_tiers` WHERE `id` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing tier-by-id query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $tierId);
+		$rows = $this->fetchTierRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	/**
+	 * Return distinct tier IDs that currently have expired HELD orders.
+	 *
+	 * @return int[]
+	 */
+	public function getTierIdsWithExpiredHolds(string $nowSql): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "SELECT DISTINCT `tier_id` FROM `core_orders` WHERE `status` = 'HELD' AND `hold_expires_at` <= ? ORDER BY `tier_id` ASC";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing expired hold tiers query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $nowSql);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing expired hold tiers query: ' . $err);
+		}
+
+		$stmt->store_result();
+		$tierId = 0;
+		$stmt->bind_result($tierId);
+		$ids = array();
+		while ($stmt->fetch())
+		{
+			$ids[] = (int) $tierId;
+		}
+		$stmt->close();
+
+		return $ids;
+	}
+
+	/**
+	 * Lock expired HELD orders for a tier FOR UPDATE (call only AFTER locking core_ticket_tiers).
+	 *
+	 * @return array<int,array{id:int,qty:int}>
+	 */
+	public function getExpiredHeldOrdersForTierForUpdate(int $tierId, string $nowSql): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "SELECT `id`, `qty` FROM `core_orders` "
+			. "WHERE `tier_id` = ? AND `status` = 'HELD' AND `hold_expires_at` <= ? "
+			. "ORDER BY `id` ASC FOR UPDATE";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing expired orders query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('is', $tierId, $nowSql);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing expired orders query: ' . $err);
+		}
+
+		$stmt->store_result();
+		$id = 0;
+		$qty = 0;
+		$stmt->bind_result($id, $qty);
+		$rows = array();
+		while ($stmt->fetch())
+		{
+			$rows[] = array('id' => (int) $id, 'qty' => (int) $qty);
+		}
+		$stmt->close();
+
+		return $rows;
+	}
+
+	/**
+	 * Bulk-expire locked HELD orders by ID. Returns affected row count.
+	 *
+	 * @param int[] $orderIds
+	 */
+	public function markOrdersExpiredByIds(array $orderIds): int
+	{
+		$ids = array_values(array_unique(array_map('intval', $orderIds)));
+		if (count($ids) === 0)
+		{
+			return 0;
+		}
+
+		$mysqli = $this->getMysqli();
+		$placeholders = implode(',', array_fill(0, count($ids), '?'));
+		$sql = "UPDATE `core_orders` SET `status` = 'EXPIRED' WHERE `id` IN ({$placeholders}) AND `status` = 'HELD'";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing bulk expire update: ' . $mysqli->error);
+		}
+
+		$types = str_repeat('i', count($ids));
+		$stmt->bind_param($types, ...$ids);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing bulk expire update: ' . $err);
+		}
+
+		$affected = (int) $stmt->affected_rows;
+		$stmt->close();
+
+		return $affected;
+	}
+
+	public function incrementTierHeldQuota(int $tierId, int $qty): bool
+	{
+		if ($qty <= 0)
+		{
+			return false;
+		}
+
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_ticket_tiers` SET `held_quota` = `held_quota` + ? WHERE `id` = ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing held_quota increment: ' . $mysqli->error);
+		}
+		$stmt->bind_param('ii', $qty, $tierId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing held_quota increment: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	/**
+	 * Guarded held_quota decrement preventing unsigned underflow.
+	 */
+	public function decrementTierHeldQuota(int $tierId, int $qty): bool
+	{
+		if ($qty <= 0)
+		{
+			return false;
+		}
+
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_ticket_tiers` SET `held_quota` = `held_quota` - ? WHERE `id` = ? AND `held_quota` >= ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing held_quota decrement: ' . $mysqli->error);
+		}
+		$stmt->bind_param('iii', $qty, $tierId, $qty);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing held_quota decrement: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	/**
+	 * Insert a HELD order row and return the persisted record.
+	 *
+	 * @throws RuntimeException with code 1062 on duplicate order_code
+	 */
+	public function insertOrder(array $data): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_orders` '
+			. '(`order_code`, `access_salt`, `correlation_id`, `event_id`, `tier_id`, `qty`, '
+			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, '
+			. '`payment_charge_id`, `issued_ticket_count`, `status`, `hold_expires_at`, `paid_at`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing core_orders insert: ' . $mysqli->error);
+		}
+
+		$orderCode = (string) $data['order_code'];
+		$accessSalt = (string) $data['access_salt'];
+		$correlationId = (string) $data['correlation_id'];
+		$eventId = (int) $data['event_id'];
+		$tierId = (int) $data['tier_id'];
+		$qty = (int) $data['qty'];
+		$unitPriceIdr = (int) $data['unit_price_idr'];
+		$totalAmountIdr = (int) $data['total_amount_idr'];
+		$buyerName = (string) $data['buyer_name'];
+		$buyerEmail = (string) $data['buyer_email'];
+		$buyerPhone = isset($data['buyer_phone']) && $data['buyer_phone'] !== '' ? (string) $data['buyer_phone'] : null;
+		$paymentChargeId = isset($data['payment_charge_id']) && $data['payment_charge_id'] !== '' ? (string) $data['payment_charge_id'] : null;
+		$issuedTicketCount = (int) ($data['issued_ticket_count'] ?? 0);
+		$status = (string) ($data['status'] ?? 'HELD');
+		$holdExpiresAt = (string) $data['hold_expires_at'];
+		$paidAt = isset($data['paid_at']) && $data['paid_at'] !== '' ? (string) $data['paid_at'] : null;
+
+		$stmt->bind_param(
+			'sssiiiiissssisss',
+			$orderCode,
+			$accessSalt,
+			$correlationId,
+			$eventId,
+			$tierId,
+			$qty,
+			$unitPriceIdr,
+			$totalAmountIdr,
+			$buyerName,
+			$buyerEmail,
+			$buyerPhone,
+			$paymentChargeId,
+			$issuedTicketCount,
+			$status,
+			$holdExpiresAt,
+			$paidAt
+		);
+
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed inserting core_orders row: ' . $err, $errno);
+		}
+
+		$insertId = (int) $stmt->insert_id;
+		$stmt->close();
+
+		$order = $this->getOrderById($insertId);
+		if ($order === null)
+		{
+			throw new RuntimeException('Failed reloading inserted order.');
+		}
+
+		return $order;
+	}
+
+	public function getOrderById(int $orderId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = $this->orderSelectSql('WHERE `id` = ? LIMIT 1');
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing order-by-id query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $orderId);
+		$rows = $this->fetchOrderRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	public function getOrderByIdForUpdate(int $orderId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = $this->orderSelectSql('WHERE `id` = ? LIMIT 1 FOR UPDATE');
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing locked order-by-id query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $orderId);
+		$rows = $this->fetchOrderRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	public function getOrderByCode(string $orderCode): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = $this->orderSelectSql('WHERE `order_code` = ? LIMIT 1');
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing order-by-code query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $orderCode);
+		$rows = $this->fetchOrderRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	public function getOrderByCodeForUpdate(string $orderCode): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = $this->orderSelectSql('WHERE `order_code` = ? LIMIT 1 FOR UPDATE');
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing locked order-by-code query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $orderCode);
+		$rows = $this->fetchOrderRows($stmt);
+		$stmt->close();
+
+		return count($rows) > 0 ? $rows[0] : null;
+	}
+
+	/**
+	 * Fetch order with event and tier display labels (same core_* prefix only).
+	 */
+	public function getOrderWithDetailsByCode(string $orderCode): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT o.`id`, o.`order_code`, o.`access_salt`, o.`correlation_id`, o.`event_id`, o.`tier_id`, o.`qty`, '
+			. 'o.`unit_price_idr`, o.`total_amount_idr`, o.`buyer_name`, o.`buyer_email`, o.`buyer_phone`, '
+			. 'o.`payment_charge_id`, o.`issued_ticket_count`, o.`status`, o.`hold_expires_at`, o.`paid_at`, '
+			. 'o.`created_at`, o.`updated_at`, '
+			. 'e.`slug` AS `event_slug`, e.`title` AS `event_title`, e.`venue` AS `event_venue`, e.`event_date` AS `event_date`, '
+			. 't.`name` AS `tier_name` '
+			. 'FROM `core_orders` o '
+			. 'INNER JOIN `core_events` e ON e.`id` = o.`event_id` '
+			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` '
+			. 'WHERE o.`order_code` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing order-detail query: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $orderCode);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing order-detail query: ' . $err);
+		}
+
+		$stmt->store_result();
+		$id = 0;
+		$code = '';
+		$accessSalt = '';
+		$corrId = '';
+		$eventId = 0;
+		$tierId = 0;
+		$qty = 0;
+		$unitPrice = 0;
+		$totalAmount = 0;
+		$buyerName = '';
+		$buyerEmail = '';
+		$buyerPhone = null;
+		$chargeId = null;
+		$issuedCount = 0;
+		$status = '';
+		$holdExpiresAt = '';
+		$paidAt = null;
+		$createdAt = '';
+		$updatedAt = '';
+		$eventSlug = '';
+		$eventTitle = '';
+		$eventVenue = '';
+		$eventDate = '';
+		$tierName = '';
+
+		$stmt->bind_result(
+			$id,
+			$code,
+			$accessSalt,
+			$corrId,
+			$eventId,
+			$tierId,
+			$qty,
+			$unitPrice,
+			$totalAmount,
+			$buyerName,
+			$buyerEmail,
+			$buyerPhone,
+			$chargeId,
+			$issuedCount,
+			$status,
+			$holdExpiresAt,
+			$paidAt,
+			$createdAt,
+			$updatedAt,
+			$eventSlug,
+			$eventTitle,
+			$eventVenue,
+			$eventDate,
+			$tierName
+		);
+
+		$row = null;
+		if ($stmt->fetch())
+		{
+			$row = array(
+				'id' => (int) $id,
+				'order_code' => (string) $code,
+				'access_salt' => (string) $accessSalt,
+				'correlation_id' => (string) $corrId,
+				'event_id' => (int) $eventId,
+				'tier_id' => (int) $tierId,
+				'qty' => (int) $qty,
+				'unit_price_idr' => (int) $unitPrice,
+				'total_amount_idr' => (int) $totalAmount,
+				'buyer_name' => (string) $buyerName,
+				'buyer_email' => (string) $buyerEmail,
+				'buyer_phone' => $buyerPhone !== null ? (string) $buyerPhone : null,
+				'payment_charge_id' => $chargeId !== null ? (string) $chargeId : null,
+				'issued_ticket_count' => (int) $issuedCount,
+				'status' => (string) $status,
+				'hold_expires_at' => (string) $holdExpiresAt,
+				'paid_at' => $paidAt !== null ? (string) $paidAt : null,
+				'created_at' => (string) $createdAt,
+				'updated_at' => (string) $updatedAt,
+				'event_slug' => (string) $eventSlug,
+				'event_title' => (string) $eventTitle,
+				'event_venue' => (string) $eventVenue,
+				'event_date' => (string) $eventDate,
+				'tier_name' => (string) $tierName,
+			);
+		}
+		$stmt->close();
+
+		return $row;
+	}
+
+	public function setOrderPaymentChargeId(int $orderId, string $chargeId): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "UPDATE `core_orders` SET `payment_charge_id` = ? WHERE `id` = ? AND `status` = 'HELD'";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing payment_charge_id update: ' . $mysqli->error);
+		}
+		$stmt->bind_param('si', $chargeId, $orderId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing payment_charge_id update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function updateOrderStatusIfCurrent(int $orderId, string $currentStatus, string $nextStatus): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_orders` SET `status` = ? WHERE `id` = ? AND `status` = ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing order status update: ' . $mysqli->error);
+		}
+		$stmt->bind_param('sis', $nextStatus, $orderId, $currentStatus);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing order status update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	/**
+	 * @param int[] $eventIds
+	 * @return array<int,array<int,array>>
+	 */
+	private function getTiersByEventIds(array $eventIds): array
+	{
+		$ids = array_values(array_unique(array_map('intval', $eventIds)));
+		if (count($ids) === 0)
+		{
+			return array();
+		}
+
+		$mysqli = $this->getMysqli();
+		$placeholders = implode(',', array_fill(0, count($ids), '?'));
+		$sql = 'SELECT `id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order` '
+			. "FROM `core_ticket_tiers` WHERE `event_id` IN ({$placeholders}) ORDER BY `sort_order` ASC, `id` ASC";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing tiers-by-events query: ' . $mysqli->error);
+		}
+		$types = str_repeat('i', count($ids));
+		$stmt->bind_param($types, ...$ids);
+		$rows = $this->fetchTierRows($stmt);
+		$stmt->close();
+
+		$grouped = array();
+		foreach ($rows as $row)
+		{
+			$evId = (int) $row['event_id'];
+			if ( ! isset($grouped[$evId]))
+			{
+				$grouped[$evId] = array();
+			}
+			$grouped[$evId][] = $row;
+		}
+
+		return $grouped;
+	}
+
+	private function orderSelectSql(string $suffix): string
+	{
+		return 'SELECT `id`, `order_code`, `access_salt`, `correlation_id`, `event_id`, `tier_id`, `qty`, '
+			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, '
+			. '`payment_charge_id`, `issued_ticket_count`, `status`, `hold_expires_at`, `paid_at`, '
+			. '`created_at`, `updated_at` '
+			. 'FROM `core_orders` ' . $suffix;
+	}
+
+	private function fetchEventRows(mysqli_stmt $stmt): array
+	{
+		if ( ! $stmt->execute())
+		{
+			throw new RuntimeException('Failed executing core_events query: ' . $stmt->error);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$slug = '';
+		$title = '';
+		$venue = '';
+		$eventDate = '';
+		$description = '';
+		$bannerTheme = '';
+		$status = '';
+		$createdAt = '';
+		$updatedAt = '';
+
+		$stmt->bind_result(
+			$id,
+			$slug,
+			$title,
+			$venue,
+			$eventDate,
+			$description,
+			$bannerTheme,
+			$status,
+			$createdAt,
+			$updatedAt
+		);
+
+		$rows = array();
+		while ($stmt->fetch())
+		{
+			$rows[] = array(
+				'id' => (int) $id,
+				'slug' => (string) $slug,
+				'title' => (string) $title,
+				'venue' => (string) $venue,
+				'event_date' => (string) $eventDate,
+				'description' => (string) $description,
+				'banner_theme' => (string) $bannerTheme,
+				'status' => (string) $status,
+				'created_at' => (string) $createdAt,
+				'updated_at' => (string) $updatedAt,
+			);
+		}
+
+		return $rows;
+	}
+
+	private function fetchTierRows(mysqli_stmt $stmt): array
+	{
+		if ( ! $stmt->execute())
+		{
+			throw new RuntimeException('Failed executing core_ticket_tiers query: ' . $stmt->error);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$eventId = 0;
+		$name = '';
+		$priceIdr = 0;
+		$totalQuota = 0;
+		$heldQuota = 0;
+		$soldQuota = 0;
+		$sortOrder = 0;
+
+		$stmt->bind_result(
+			$id,
+			$eventId,
+			$name,
+			$priceIdr,
+			$totalQuota,
+			$heldQuota,
+			$soldQuota,
+			$sortOrder
+		);
+
+		$rows = array();
+		while ($stmt->fetch())
+		{
+			$available = (int) $totalQuota - (int) $heldQuota - (int) $soldQuota;
+			$rows[] = array(
+				'id' => (int) $id,
+				'event_id' => (int) $eventId,
+				'name' => (string) $name,
+				'price_idr' => (int) $priceIdr,
+				'total_quota' => (int) $totalQuota,
+				'held_quota' => (int) $heldQuota,
+				'sold_quota' => (int) $soldQuota,
+				'available_quota' => $available > 0 ? $available : 0,
+				'sort_order' => (int) $sortOrder,
+			);
+		}
+
+		return $rows;
+	}
+
+	private function fetchOrderRows(mysqli_stmt $stmt): array
+	{
+		if ( ! $stmt->execute())
+		{
+			throw new RuntimeException('Failed executing core_orders query: ' . $stmt->error);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$orderCode = '';
+		$accessSalt = '';
+		$corrId = '';
+		$eventId = 0;
+		$tierId = 0;
+		$qty = 0;
+		$unitPrice = 0;
+		$totalAmount = 0;
+		$buyerName = '';
+		$buyerEmail = '';
+		$buyerPhone = null;
+		$chargeId = null;
+		$issuedCount = 0;
+		$status = '';
+		$holdExpiresAt = '';
+		$paidAt = null;
+		$createdAt = '';
+		$updatedAt = '';
+
+		$stmt->bind_result(
+			$id,
+			$orderCode,
+			$accessSalt,
+			$corrId,
+			$eventId,
+			$tierId,
+			$qty,
+			$unitPrice,
+			$totalAmount,
+			$buyerName,
+			$buyerEmail,
+			$buyerPhone,
+			$chargeId,
+			$issuedCount,
+			$status,
+			$holdExpiresAt,
+			$paidAt,
+			$createdAt,
+			$updatedAt
+		);
+
+		$rows = array();
+		while ($stmt->fetch())
+		{
+			$rows[] = array(
+				'id' => (int) $id,
+				'order_code' => (string) $orderCode,
+				'access_salt' => (string) $accessSalt,
+				'correlation_id' => (string) $corrId,
+				'event_id' => (int) $eventId,
+				'tier_id' => (int) $tierId,
+				'qty' => (int) $qty,
+				'unit_price_idr' => (int) $unitPrice,
+				'total_amount_idr' => (int) $totalAmount,
+				'buyer_name' => (string) $buyerName,
+				'buyer_email' => (string) $buyerEmail,
+				'buyer_phone' => $buyerPhone !== null ? (string) $buyerPhone : null,
+				'payment_charge_id' => $chargeId !== null ? (string) $chargeId : null,
+				'issued_ticket_count' => (int) $issuedCount,
+				'status' => (string) $status,
+				'hold_expires_at' => (string) $holdExpiresAt,
+				'paid_at' => $paidAt !== null ? (string) $paidAt : null,
+				'created_at' => (string) $createdAt,
+				'updated_at' => (string) $updatedAt,
+			);
+		}
+
+		return $rows;
+	}
+}
