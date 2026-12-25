@@ -9,6 +9,10 @@ require_once APPPATH . 'libraries/tiketsync/InternalHttpClient.php';
 require_once APPPATH . 'libraries/tiketsync/PaymentGatewaySeam.php';
 require_once APPPATH . 'libraries/tiketsync/SyncPayLocalAdapter.php';
 require_once APPPATH . 'libraries/tiketsync/InventoryHoldModule.php';
+require_once APPPATH . 'libraries/tiketsync/PureSvgQr.php';
+require_once APPPATH . 'libraries/tiketsync/TicketFulfillmentSeam.php';
+require_once APPPATH . 'libraries/tiketsync/GateHttpFulfillmentAdapter.php';
+require_once APPPATH . 'libraries/tiketsync/WebhookReceiverModule.php';
 
 #[AllowDynamicProperties]
 class Orders extends MY_Controller
@@ -16,8 +20,14 @@ class Orders extends MY_Controller
 	/** @var Core_model */
 	private $coreModel;
 
+	/** @var InternalHttpClient */
+	private $httpClient;
+
 	/** @var InventoryHoldModule */
 	private $holdModule;
+
+	/** @var WebhookReceiverModule */
+	private $webhookReceiver;
 
 	public function __construct()
 	{
@@ -25,9 +35,11 @@ class Orders extends MY_Controller
 		$this->coreModel = new Core_model();
 		$eaiModel = new Eai_model();
 		$telemetry = new EaiTelemetryModule($eaiModel);
-		$httpClient = new InternalHttpClient($telemetry);
-		$gateway = new SyncPayLocalAdapter($httpClient);
+		$this->httpClient = new InternalHttpClient($telemetry);
+		$gateway = new SyncPayLocalAdapter($this->httpClient);
 		$this->holdModule = new InventoryHoldModule($this->coreModel, $gateway);
+		$fulfillment = new GateHttpFulfillmentAdapter($this->httpClient);
+		$this->webhookReceiver = new WebhookReceiverModule($this->coreModel, $fulfillment, $telemetry);
 	}
 
 	/**
@@ -82,8 +94,27 @@ class Orders extends MY_Controller
 			$order = $this->coreModel->getOrderWithDetailsByCode($orderCode);
 		}
 
+		$tickets = array();
+		if (($order['status'] ?? '') === 'PAID')
+		{
+			$corrId = (string) ($order['correlation_id'] !== '' ? $order['correlation_id'] : ('corr-' . bin2hex(random_bytes(6))));
+			$ticketsResp = $this->httpClient->request(
+				'CORE',
+				'GATE',
+				'GET',
+				'/gate/api/v1/orders/' . rawurlencode($orderCode) . '/tickets',
+				array(),
+				array('correlation_id' => $corrId)
+			);
+			if ((int) ($ticketsResp['status'] ?? 0) === 200 && isset($ticketsResp['json']['tickets']) && is_array($ticketsResp['json']['tickets']))
+			{
+				$tickets = $ticketsResp['json']['tickets'];
+			}
+		}
+
 		$this->load->view('buyer/order_pass', array(
 			'order' => $order,
+			'tickets' => $tickets,
 			'csrf_name' => $this->security->get_csrf_token_name(),
 			'csrf_hash' => $this->security->get_csrf_hash(),
 		));
@@ -186,7 +217,7 @@ class Orders extends MY_Controller
 	 */
 	protected function getReconcileFulfillCallback(): ?callable
 	{
-		return null;
+		return array($this->webhookReceiver, 'applyReconciledPaidCharge');
 	}
 
 	private function isValidOrderCode(string $orderCode): bool

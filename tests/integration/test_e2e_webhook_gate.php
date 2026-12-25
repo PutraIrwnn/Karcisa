@@ -1,0 +1,728 @@
+<?php
+/**
+ * Task 5 Integration Tests: E2E Webhook -> Gate Ticket Issuance -> Outbox Leasing -> Atomic Check-In
+ * Also verifies resume from PAID_PENDING_FULFILLMENT, late PAYMENT_PAID conflict handling,
+ * PAYMENT_FAILED release, zero plaintext QR token leakage, and live HTTP endpoints.
+ */
+
+require_once dirname(__DIR__) . '/bootstrap.php';
+
+$requiredFiles = array(
+	TIKETSYNC_ROOT . '/application/models/Core_model.php',
+	TIKETSYNC_ROOT . '/application/models/Syncpay_model.php',
+	TIKETSYNC_ROOT . '/application/models/Gate_model.php',
+	TIKETSYNC_ROOT . '/application/models/Eai_model.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/HmacSigner.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/EaiTelemetryModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/LocalSignedHttpKernel.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/InternalHttpClient.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/PaymentGatewaySeam.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/SyncPayLocalAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/InventoryHoldModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/SyncPayEngine.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/PureSvgQr.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/TicketSignerModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/NotificationChannelSeam.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/InAppMailboxAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/SmtpEmailAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/WhatsAppWebhookAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/OutboxDispatcherModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/GateCheckInModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/TicketFulfillmentSeam.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/GateHttpFulfillmentAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/WebhookReceiverModule.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/LocalServiceRouter.php',
+);
+
+foreach ($requiredFiles as $file)
+{
+	if ( ! is_file($file))
+	{
+		echo '[FAIL] Required file missing: ' . str_replace('\\', '/', $file) . "\n";
+		exit(1);
+	}
+	require_once $file;
+}
+
+if ( ! class_exists('GateCheckInModule', false) || ! class_exists('WebhookReceiverModule', false))
+{
+	echo "[FAIL] Task 5 classes not loaded\n";
+	exit(1);
+}
+
+$mysqli = tiketsync_test_db(false);
+tiketsync_test_reset_db($mysqli, 'tiketsync_test');
+
+$internalSecret = 'test-internal-eai-secret-task5';
+$webhookSecret = 'test-syncpay-webhook-secret-task5';
+$orderAccessSecret = 'test-order-access-secret-task5';
+$qrSecret = 'test-gate-qr-secret-task5-exclusive';
+
+$coreModel = new Core_model($mysqli);
+$syncpayModel = new Syncpay_model($mysqli);
+$gateModel = new Gate_model($mysqli);
+$eaiModel = new Eai_model($mysqli);
+$telemetry = new EaiTelemetryModule($eaiModel);
+
+$kernel = new LocalSignedHttpKernel($telemetry, array(
+	'secret' => $internalSecret,
+	'webhook_secret' => $webhookSecret,
+));
+$httpClient = new InternalHttpClient($telemetry, $kernel, array(
+	'secret' => $internalSecret,
+	'transport' => 'local',
+));
+
+$syncpayEngine = new SyncPayEngine($syncpayModel, $httpClient, $webhookSecret, array('hold_ttl_minutes' => 10));
+$ticketSigner = new TicketSignerModule($gateModel, $qrSecret, array(
+	'smtp_enabled' => false,
+	'wa_enabled' => false,
+));
+$checkInModule = new GateCheckInModule($gateModel, $ticketSigner, $telemetry);
+$gateAdapter = new GateHttpFulfillmentAdapter($httpClient);
+$webhookReceiver = new WebhookReceiverModule($coreModel, $gateAdapter, $telemetry, $webhookSecret);
+
+LocalServiceRouter::registerAll($kernel, array(
+	'core_model' => $coreModel,
+	'syncpay_engine' => $syncpayEngine,
+	'ticket_signer' => $ticketSigner,
+	'checkin_module' => $checkInModule,
+	'webhook_receiver' => $webhookReceiver,
+	'telemetry' => $telemetry,
+	'internal_secret' => $internalSecret,
+	'webhook_secret' => $webhookSecret,
+));
+
+$paymentAdapter = new SyncPayLocalAdapter($httpClient);
+$holdModule = new InventoryHoldModule($coreModel, $paymentAdapter, 10, $orderAccessSecret, array(
+	'base_url' => 'http://127.0.0.1',
+));
+
+// Helper to verify zero plaintext TS1.<id>.<hmac> leakage in ALL DB tables
+$assertZeroPlaintextTokens = function (array $tokens, string $label) use ($mysqli): void {
+	$checks = array(
+		'gate_tickets' => 'SELECT * FROM gate_tickets',
+		'gate_outbox_messages' => 'SELECT * FROM gate_outbox_messages',
+		'gate_scan_audits' => 'SELECT * FROM gate_scan_audits',
+		'eai_wire_logs' => 'SELECT * FROM eai_wire_logs',
+	);
+	$leaks = array();
+	foreach ($checks as $table => $sql)
+	{
+		$res = $mysqli->query($sql);
+		if ($res)
+		{
+			while ($row = $res->fetch_assoc())
+			{
+				foreach ($row as $col => $val)
+				{
+					if ( ! is_string($val))
+					{
+						continue;
+					}
+					foreach ($tokens as $tok)
+					{
+						if ($tok !== '' && strpos($val, $tok) !== false)
+						{
+							$leaks[] = $table . '.' . $col;
+						}
+					}
+					if (preg_match('/TS1\.[a-f0-9]{32}\.[a-f0-9]{64}/i', $val) === 1)
+					{
+						$leaks[] = $table . '.' . $col . '(regex)';
+					}
+				}
+			}
+			$res->free();
+		}
+	}
+	ts_assert_eq(0, count($leaks), $label . (count($leaks) ? ' [LEAKED: ' . implode(', ', array_unique($leaks)) . ']' : ''));
+};
+
+// =====================================================================
+// 1. Happy Path: hold(qty=2) -> confirmCharge(PAID) -> webhook -> Gate /issue
+// =====================================================================
+$tierBefore = $coreModel->getTierById(1);
+$corrId = 'corr-e2e-happy-001';
+$holdRes = $holdModule->createHoldOrder(1, 1, 2, array(
+	'name' => 'Rina Maharani',
+	'email' => 'rina@campus.ac.id',
+	'phone' => '081234567890',
+	'channel' => 'QRIS',
+), $corrId);
+ts_assert($holdRes['ok'] === true, 'Happy path: createHoldOrder(qty=2) succeeds');
+$orderCode = (string) $holdRes['order']['order_code'];
+$chargeId = (string) $holdRes['charge']['charge_id'];
+
+$confirmRes = $syncpayEngine->confirmCharge($chargeId, 'PAID', $corrId);
+ts_assert($confirmRes['ok'] === true, 'Happy path: confirmCharge(PAID) succeeds');
+ts_assert_eq(200, (int) ($confirmRes['webhook']['http_status'] ?? 0), 'Happy path: SyncPay webhook returns HTTP 200');
+
+$orderAfter = $coreModel->getOrderByCode($orderCode);
+ts_assert_eq('PAID', $orderAfter['status'] ?? '', 'Happy path: core_orders.status is PAID');
+ts_assert_eq(2, (int) ($orderAfter['issued_ticket_count'] ?? 0), 'Happy path: issued_ticket_count is 2');
+
+$tierAfter = $coreModel->getTierById(1);
+ts_assert_eq((int) $tierBefore['held_quota'], (int) $tierAfter['held_quota'], 'Happy path: held_quota returned to baseline');
+ts_assert_eq((int) $tierBefore['sold_quota'] + 2, (int) $tierAfter['sold_quota'], 'Happy path: sold_quota incremented by 2');
+
+$issuedTickets = $gateModel->getTicketsByOrderCode($orderCode);
+ts_assert_eq(2, count($issuedTickets), 'Happy path: 2 gate_tickets rows issued');
+
+$outboxRows = $gateModel->getOutboxMessagesByOrderCode($orderCode);
+ts_assert_eq(1, count($outboxRows), 'Happy path: IN_APP_MAILBOX row created');
+ts_assert_eq('IN_APP_MAILBOX', $outboxRows[0]['channel'] ?? '', 'Happy path: outbox channel is IN_APP_MAILBOX');
+ts_assert_eq('SENT', $outboxRows[0]['status'] ?? '', 'Happy path: IN_APP_MAILBOX marked SENT synchronously');
+
+// Fetch signed tokens via internal Gate route (same path Orders::show uses)
+$ticketsApiResp = $httpClient->request(
+	'CORE',
+	'GATE',
+	'GET',
+	'/gate/api/v1/orders/' . rawurlencode($orderCode) . '/tickets',
+	array(),
+	array('correlation_id' => $corrId)
+);
+ts_assert_eq(200, (int) $ticketsApiResp['status'], 'Internal GET /gate/api/v1/orders/{code}/tickets returns 200');
+$signedList = $ticketsApiResp['json']['tickets'] ?? array();
+ts_assert_eq(2, count($signedList), 'Signed tickets endpoint returns 2 tickets');
+$token1 = (string) ($signedList[0]['qr_token'] ?? '');
+$token2 = (string) ($signedList[1]['qr_token'] ?? '');
+ts_assert(preg_match('/^TS1\.[a-f0-9]{32}\.[a-f0-9]{64}$/', $token1) === 1, 'Ticket #1 signed qr_token is valid TS1 format');
+ts_assert(preg_match('/^TS1\.[a-f0-9]{32}\.[a-f0-9]{64}$/', $token2) === 1, 'Ticket #2 signed qr_token is valid TS1 format');
+
+// Telemetry links all hops under one correlation_id
+$trace = $telemetry->getOrderTrace($corrId);
+$sawCoreToSyncpay = false;
+$sawSyncpayToCoreWebhook = false;
+$sawCoreToGateIssue = false;
+foreach ($trace as $hop)
+{
+	if ($hop['source_service'] === 'CORE' && $hop['target_service'] === 'SYNCPAY' && $hop['protocol'] === 'REST')
+	{
+		$sawCoreToSyncpay = true;
+	}
+	if ($hop['source_service'] === 'SYNCPAY' && $hop['target_service'] === 'CORE' && $hop['protocol'] === 'WEBHOOK' && (int) $hop['http_status'] === 200)
+	{
+		$sawSyncpayToCoreWebhook = true;
+	}
+	if ($hop['source_service'] === 'CORE' && $hop['target_service'] === 'GATE' && strpos($hop['endpoint'], '/gate/api/v1/issue') === 0 && (int) $hop['http_status'] === 201)
+	{
+		$sawCoreToGateIssue = true;
+	}
+}
+ts_assert($sawCoreToSyncpay && $sawSyncpayToCoreWebhook && $sawCoreToGateIssue, 'eai_wire_logs links CORE->SYNCPAY, SYNCPAY->CORE webhook, and CORE->GATE issue under one correlation_id');
+
+// =====================================================================
+// 2. Duplicate webhook resend returns 200 duplicate_ignored & keeps ticket count at 2
+// =====================================================================
+$paidChargeRow = $syncpayModel->getChargeById($chargeId);
+$dupDelivery = $syncpayEngine->dispatchWebhook($paidChargeRow, 'PAYMENT_PAID', false, 2);
+ts_assert_eq(200, (int) $dupDelivery['http_status'], 'Duplicate webhook returns HTTP 200');
+ts_assert_eq('duplicate_ignored', $dupDelivery['response_json']['status'] ?? '', 'Duplicate webhook returns status=duplicate_ignored');
+ts_assert_eq(2, count($gateModel->getTicketsByOrderCode($orderCode)), 'Duplicate webhook keeps ticket count at 2');
+
+// =====================================================================
+// 3. Forged webhook signature returns 401 and does NOT mutate core_orders
+// =====================================================================
+$forgedHold = $holdModule->createHoldOrder(1, 1, 1, array(
+	'name' => 'Budi Santoso',
+	'email' => 'budi@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-forged-001');
+$forgedOrderCode = (string) $forgedHold['order']['order_code'];
+$forgedChargeId = (string) $forgedHold['charge']['charge_id'];
+$forgedCharge = $syncpayModel->getChargeById($forgedChargeId);
+$tamperDelivery = $syncpayEngine->dispatchWebhook($forgedCharge, 'PAYMENT_PAID', true, 1);
+ts_assert_eq(401, (int) $tamperDelivery['http_status'], 'Forged webhook signature returns HTTP 401');
+ts_assert_eq('HELD', $coreModel->getOrderByCode($forgedOrderCode)['status'] ?? '', 'Forged webhook does NOT mutate core_orders');
+ts_assert_eq(0, count($gateModel->getTicketsByOrderCode($forgedOrderCode)), 'Forged webhook issues 0 tickets');
+
+// =====================================================================
+// 4. Resume path: Gate /issue 503 -> PAID_PENDING_FULFILLMENT -> resend webhook -> PAID
+// =====================================================================
+class FailingFulfillmentSeam implements TicketFulfillmentSeam
+{
+	public function issueTickets(array $orderPayload, string $corrId): array
+	{
+		return array(
+			'ok' => false,
+			'http_status' => 503,
+			'issued_count' => 0,
+			'tickets' => array(),
+			'error' => 'gate_temporarily_unavailable',
+		);
+	}
+}
+
+$tierPreResume = $coreModel->getTierById(2);
+$resumeHold = $holdModule->createHoldOrder(1, 2, 2, array(
+	'name' => 'Dina Kusuma',
+	'email' => 'dina@campus.ac.id',
+	'phone' => '081299988877',
+	'channel' => 'QRIS',
+), 'corr-e2e-resume-001');
+$resumeOrderCode = (string) $resumeHold['order']['order_code'];
+$resumeChargeId = (string) $resumeHold['charge']['charge_id'];
+$resumeIdempKey = 'pay_paid_' . $resumeChargeId;
+$resumePayload = (string) json_encode(array(
+	'event_type' => 'PAYMENT_PAID',
+	'idempotency_key' => $resumeIdempKey,
+	'charge_id' => $resumeChargeId,
+	'external_order_code' => $resumeOrderCode,
+	'correlation_id' => 'corr-e2e-resume-001',
+	'amount_idr' => (int) $resumeHold['order']['total_amount_idr'],
+	'channel' => 'QRIS',
+	'paid_at' => date('Y-m-d H:i:s'),
+), JSON_UNESCAPED_SLASHES);
+$resumeSig = HmacSigner::signRequest('POST', '/api/webhooks/syncpay', $resumePayload, $webhookSecret);
+$resumeHeaders = array(
+	'X-Service-Timestamp' => (string) $resumeSig['timestamp'],
+	'X-Service-Signature' => $resumeSig['signature'],
+	'X-Idempotency-Key' => $resumeIdempKey,
+	'X-Correlation-ID' => 'corr-e2e-resume-001',
+);
+
+$failingReceiver = new WebhookReceiverModule($coreModel, new FailingFulfillmentSeam(), $telemetry, $webhookSecret);
+$failResp = $failingReceiver->handleSyncPayWebhook($resumePayload, $resumeHeaders);
+ts_assert_eq(503, (int) $failResp['http_status'], 'Resume step 1: failing Gate returns 503');
+$resumeMidOrder = $coreModel->getOrderByCode($resumeOrderCode);
+ts_assert_eq('PAID_PENDING_FULFILLMENT', $resumeMidOrder['status'] ?? '', 'Resume step 1: order enters PAID_PENDING_FULFILLMENT');
+$tierMidResume = $coreModel->getTierById(2);
+ts_assert_eq((int) $tierPreResume['sold_quota'] + 2, (int) $tierMidResume['sold_quota'], 'Resume step 1: sold_quota incremented once');
+ts_assert_eq(null, $coreModel->getProcessedWebhookByKey($resumeIdempKey), 'Resume step 1: core_processed_webhooks stays empty for retry');
+
+// Retry with real Gate adapter
+$resumeOkResp = $webhookReceiver->handleSyncPayWebhook($resumePayload, $resumeHeaders);
+ts_assert_eq(200, (int) $resumeOkResp['http_status'], 'Resume step 2: resend with healthy Gate returns 200');
+$resumeFinalOrder = $coreModel->getOrderByCode($resumeOrderCode);
+ts_assert_eq('PAID', $resumeFinalOrder['status'] ?? '', 'Resume step 2: order completes to PAID');
+ts_assert_eq(2, (int) $resumeFinalOrder['issued_ticket_count'], 'Resume step 2: issued_ticket_count is 2');
+$tierPostResume = $coreModel->getTierById(2);
+ts_assert_eq((int) $tierPreResume['sold_quota'] + 2, (int) $tierPostResume['sold_quota'], 'Resume step 2: sold_quota NOT double-incremented');
+ts_assert_eq(2, count($gateModel->getTicketsByOrderCode($resumeOrderCode)), 'Resume step 2: exactly 2 tickets issued');
+ts_assert($coreModel->getProcessedWebhookByKey($resumeIdempKey) !== null, 'Resume step 2: core_processed_webhooks recorded after fulfillment');
+
+// =====================================================================
+// 5. Late PAYMENT_PAID on EXPIRED/CANCELLED order (0 stock vs available stock)
+// =====================================================================
+// Set tier 6 to total_quota = 1
+$mysqli->query('UPDATE core_ticket_tiers SET total_quota = 1, held_quota = 0, sold_quota = 0 WHERE id = 6');
+$lateHold = $holdModule->createHoldOrder(2, 6, 1, array(
+	'name' => 'Late Buyer',
+	'email' => 'late@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-late-001');
+$lateOrderCode = (string) $lateHold['order']['order_code'];
+$lateChargeId = (string) $lateHold['charge']['charge_id'];
+// Expire the hold
+$mysqli->query("UPDATE core_orders SET hold_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE order_code = '" . $mysqli->real_escape_string($lateOrderCode) . "'");
+$holdModule->reclaimExpiredForTier(6);
+ts_assert_eq('EXPIRED', $coreModel->getOrderByCode($lateOrderCode)['status'] ?? '', 'Late test: order expired');
+// Another buyer takes the last seat
+$winnerHold = $holdModule->createHoldOrder(2, 6, 1, array(
+	'name' => 'Winner Buyer',
+	'email' => 'winner@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-late-winner');
+ts_assert($winnerHold['ok'] === true, 'Late test: winner acquires the only remaining seat');
+
+$lateKey = 'pay_paid_' . $lateChargeId;
+$lateBody = (string) json_encode(array(
+	'event_type' => 'PAYMENT_PAID',
+	'idempotency_key' => $lateKey,
+	'charge_id' => $lateChargeId,
+	'external_order_code' => $lateOrderCode,
+	'correlation_id' => 'corr-e2e-late-001',
+	'amount_idr' => (int) $lateHold['order']['total_amount_idr'],
+	'channel' => 'QRIS',
+	'paid_at' => date('Y-m-d H:i:s'),
+), JSON_UNESCAPED_SLASHES);
+$lateSig = HmacSigner::signRequest('POST', '/api/webhooks/syncpay', $lateBody, $webhookSecret);
+$lateResp = $webhookReceiver->handleSyncPayWebhook($lateBody, array(
+	'X-Service-Timestamp' => (string) $lateSig['timestamp'],
+	'X-Service-Signature' => $lateSig['signature'],
+	'X-Idempotency-Key' => $lateKey,
+	'X-Correlation-ID' => 'corr-e2e-late-001',
+));
+ts_assert_eq(200, (int) $lateResp['http_status'], 'Late PAYMENT_PAID with 0 stock returns 200 (no retry storm)');
+ts_assert_eq('PAID_LATE_CONFLICT', $coreModel->getOrderByCode($lateOrderCode)['status'] ?? '', 'Late PAYMENT_PAID with 0 stock sets PAID_LATE_CONFLICT');
+$tier6Now = $coreModel->getTierById(6);
+ts_assert((int) $tier6Now['held_quota'] + (int) $tier6Now['sold_quota'] <= (int) $tier6Now['total_quota'], 'Late conflict never overbooks tier');
+ts_assert_eq(0, count($gateModel->getTicketsByOrderCode($lateOrderCode)), 'Late conflict issues 0 tickets');
+
+// Late PAYMENT_PAID when stock IS available re-allocates and issues tickets
+$mysqli->query('UPDATE core_ticket_tiers SET total_quota = 5, held_quota = 0, sold_quota = 0 WHERE id = 5');
+$lateOkHold = $holdModule->createHoldOrder(2, 5, 1, array(
+	'name' => 'Lucky Late Buyer',
+	'email' => 'luckylate@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-late-ok');
+$lateOkCode = (string) $lateOkHold['order']['order_code'];
+$lateOkChargeId = (string) $lateOkHold['charge']['charge_id'];
+$mysqli->query("UPDATE core_orders SET hold_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE order_code = '" . $mysqli->real_escape_string($lateOkCode) . "'");
+$holdModule->reclaimExpiredForTier(5);
+$lateOkKey = 'pay_paid_' . $lateOkChargeId;
+$lateOkBody = (string) json_encode(array(
+	'event_type' => 'PAYMENT_PAID',
+	'idempotency_key' => $lateOkKey,
+	'charge_id' => $lateOkChargeId,
+	'external_order_code' => $lateOkCode,
+	'correlation_id' => 'corr-e2e-late-ok',
+	'amount_idr' => (int) $lateOkHold['order']['total_amount_idr'],
+	'channel' => 'QRIS',
+	'paid_at' => date('Y-m-d H:i:s'),
+), JSON_UNESCAPED_SLASHES);
+$lateOkSig = HmacSigner::signRequest('POST', '/api/webhooks/syncpay', $lateOkBody, $webhookSecret);
+$lateOkResp = $webhookReceiver->handleSyncPayWebhook($lateOkBody, array(
+	'X-Service-Timestamp' => (string) $lateOkSig['timestamp'],
+	'X-Service-Signature' => $lateOkSig['signature'],
+	'X-Idempotency-Key' => $lateOkKey,
+	'X-Correlation-ID' => 'corr-e2e-late-ok',
+));
+ts_assert_eq(200, (int) $lateOkResp['http_status'], 'Late PAYMENT_PAID with sufficient stock returns 200');
+ts_assert_eq('PAID', $coreModel->getOrderByCode($lateOkCode)['status'] ?? '', 'Late PAYMENT_PAID with stock available fulfills to PAID');
+ts_assert_eq(1, (int) ($coreModel->getTierById(5)['sold_quota'] ?? 0), 'Late PAYMENT_PAID re-allocates sold_quota=1');
+ts_assert_eq(1, count($gateModel->getTicketsByOrderCode($lateOkCode)), 'Late PAYMENT_PAID with stock issues 1 ticket');
+
+// =====================================================================
+// 6. PAYMENT_FAILED flips HELD -> CANCELLED and restores held_quota
+// =====================================================================
+$tier3Before = $coreModel->getTierById(3);
+$failHold = $holdModule->createHoldOrder(1, 3, 2, array(
+	'name' => 'Failed Buyer',
+	'email' => 'fail@campus.ac.id',
+	'channel' => 'VA_BCA',
+), 'corr-e2e-failed-001');
+$failCode = (string) $failHold['order']['order_code'];
+$failChargeId = (string) $failHold['charge']['charge_id'];
+$failConfirm = $syncpayEngine->confirmCharge($failChargeId, 'FAILED', 'corr-e2e-failed-001');
+ts_assert($failConfirm['ok'] === true && (int) ($failConfirm['webhook']['http_status'] ?? 0) === 200, 'PAYMENT_FAILED webhook returns 200');
+ts_assert_eq('CANCELLED', $coreModel->getOrderByCode($failCode)['status'] ?? '', 'PAYMENT_FAILED flips HELD -> CANCELLED');
+ts_assert_eq((int) $tier3Before['held_quota'], (int) ($coreModel->getTierById(3)['held_quota'] ?? -1), 'PAYMENT_FAILED restores held_quota');
+
+// =====================================================================
+// 7. Atomic Gate Check-In verdicts (VALID, DUPLICATE, WRONG_EVENT, INVALID_SIGNATURE, NOT_FOUND, VOIDED)
+// =====================================================================
+$scan1 = $checkInModule->checkIn($token1, 'soundwave-campus-fest-2027', 2, 'corr-scan-001');
+ts_assert($scan1['ok'] === true && $scan1['verdict'] === 'VALID', 'Check-in ticket #1 succeeds with VALID');
+$firstCheckedInAt = (string) ($scan1['ticket']['checked_in_at'] ?? '');
+ts_assert($firstCheckedInAt !== '', 'VALID check-in records checked_in_at');
+ts_assert_eq('ISSUED', $gateModel->getTicketByPublicId($signedList[1]['ticket_public_id'])['status'] ?? '', 'Check-in ticket #1 leaves ticket #2 ISSUED');
+
+// Repeat scan of ticket #1 -> DUPLICATE with first checked_in_at
+$scan1Dup = $checkInModule->checkIn($token1, 'soundwave-campus-fest-2027', 2, 'corr-scan-002');
+ts_assert($scan1Dup['ok'] === false && $scan1Dup['verdict'] === 'DUPLICATE', 'Repeat scan of ticket #1 returns DUPLICATE');
+ts_assert_eq($firstCheckedInAt, (string) ($scan1Dup['ticket']['checked_in_at'] ?? ''), 'DUPLICATE includes original checked_in_at');
+
+// Wrong event scan of ticket #2
+$scanWrongEvent = $checkInModule->checkIn($token2, 'tech-integration-summit-2027', 2, 'corr-scan-003');
+ts_assert($scanWrongEvent['ok'] === false && $scanWrongEvent['verdict'] === 'WRONG_EVENT', 'Wrong event scan returns WRONG_EVENT');
+ts_assert_eq('ISSUED', $gateModel->getTicketByPublicId($signedList[1]['ticket_public_id'])['status'] ?? '', 'WRONG_EVENT leaves ticket #2 ISSUED');
+
+// Void ticket #2 then scan -> VOIDED
+$voidRes = $checkInModule->voidTicket($signedList[1]['ticket_public_id'], 1, 'corr-void-001');
+ts_assert($voidRes['ok'] === true && $voidRes['ticket']['status'] === 'VOIDED', 'voidTicket() transitions ISSUED ticket to VOIDED');
+$scanVoided = $checkInModule->checkIn($token2, 'soundwave-campus-fest-2027', 2, 'corr-scan-004');
+ts_assert($scanVoided['ok'] === false && $scanVoided['verdict'] === 'VOIDED', 'Scanning voided ticket returns VOIDED');
+
+// Tampered signature scan -> INVALID_SIGNATURE
+$tamperedTok = substr($token1, 0, -1) . ($token1[strlen($token1) - 1] === '0' ? '1' : '0');
+$scanInvalid = $checkInModule->checkIn($tamperedTok, 'soundwave-campus-fest-2027', 2, 'corr-scan-005');
+ts_assert($scanInvalid['ok'] === false && $scanInvalid['verdict'] === 'INVALID_SIGNATURE', 'Tampered token scan returns INVALID_SIGNATURE');
+
+// Authentic signature for non-existent ticket -> NOT_FOUND
+$ghostId = TicketSignerModule::generatePublicId();
+$ghostToken = $ticketSigner->signTicket($ghostId);
+$scanNotFound = $checkInModule->checkIn($ghostToken, 'soundwave-campus-fest-2027', 2, 'corr-scan-006');
+ts_assert($scanNotFound['ok'] === false && $scanNotFound['verdict'] === 'NOT_FOUND', 'Validly signed unknown ticket returns NOT_FOUND');
+
+// =====================================================================
+// 8. Zero plaintext QR token assertion across ALL tables
+// =====================================================================
+$assertZeroPlaintextTokens(array($token1, $token2, $tamperedTok, $ghostToken), 'Zero plaintext TS1 tokens exist in gate_tickets, gate_outbox_messages, gate_scan_audits, or eai_wire_logs');
+
+// =====================================================================
+// 9. Outbox atomic leasing & exponential backoff test
+// =====================================================================
+class CountingAdapter implements NotificationChannelSeam
+{
+	/** @var int */
+	public $calls = 0;
+	/** @var bool */
+	public $shouldFail = false;
+
+	public function getChannel(): string
+	{
+		return 'WA_WEBHOOK';
+	}
+
+	public function send(array $outboxRow, array $context = array()): array
+	{
+		$this->calls++;
+		if ($this->shouldFail)
+		{
+			return array('ok' => false, 'http_status' => 502, 'error' => 'upstream_timeout');
+		}
+		return array('ok' => true, 'http_status' => 200, 'error' => null);
+	}
+}
+
+$countingAdapter = new CountingAdapter();
+$dispatcher = new OutboxDispatcherModule($gateModel, $telemetry, array(
+	'WA_WEBHOOK' => $countingAdapter,
+));
+
+$waOrderCode = 'ORD-20270120-LEASE001';
+$gateModel->insertOutboxMessage(array(
+	'order_code' => $waOrderCode,
+	'channel' => 'WA_WEBHOOK',
+	'correlation_id' => 'corr-outbox-lease',
+	'recipient' => '081200001111',
+	'subject' => 'Tiket Anda Terbit',
+	'payload_json' => json_encode(array('order_code' => $waOrderCode, 'qty' => 1)),
+	'status' => 'PENDING',
+	'attempts' => 0,
+	'max_attempts' => 3,
+	'next_retry_at' => date('Y-m-d H:i:s', time() - 5),
+	'sent_at' => null,
+));
+
+$leaseRows = $gateModel->getOutboxMessagesByOrderCode($waOrderCode);
+$leaseId = (int) $leaseRows[0]['id'];
+$claimToken = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+$claimed = $gateModel->claimOutboxMessage($leaseId, $claimToken, date('Y-m-d H:i:s'), date('Y-m-d H:i:s', time() + 30));
+ts_assert($claimed === true, 'Outbox atomic lease succeeds for first worker');
+
+// Second concurrent dispatchPending(1) skips the leased row (zero duplicate send!)
+$skipResult = $dispatcher->dispatchPending(1);
+ts_assert_eq(0, (int) $skipResult['processed'], 'Concurrent dispatchPending(1) skips currently leased row');
+ts_assert_eq(0, $countingAdapter->calls, 'Zero duplicate sends while row is leased');
+
+// Release lease by backdating locked_until so backoff test can run
+$mysqli->query("UPDATE gate_outbox_messages SET locked_until = DATE_SUB(NOW(), INTERVAL 10 SECOND), claim_token = NULL WHERE id = {$leaseId}");
+
+// Fail attempt 1 -> RETRYING (+10s)
+$countingAdapter->shouldFail = true;
+$r1 = $dispatcher->dispatchPending(1);
+ts_assert_eq(1, (int) $r1['failed'], 'Outbox attempt 1 failure recorded');
+$row1 = $gateModel->getOutboxMessageById($leaseId);
+ts_assert_eq('RETRYING', $row1['status'] ?? '', 'Attempt 1 sets status=RETRYING');
+ts_assert_eq(1, (int) ($row1['attempts'] ?? 0), 'Attempt 1 increments attempts=1');
+ts_assert(strtotime((string) $row1['next_retry_at']) >= time() + 5, 'Attempt 1 schedules ~10s retry backoff');
+
+// Force due, fail attempt 2 -> RETRYING (+30s)
+$mysqli->query("UPDATE gate_outbox_messages SET next_retry_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE id = {$leaseId}");
+$dispatcher->dispatchPending(1);
+$row2 = $gateModel->getOutboxMessageById($leaseId);
+ts_assert_eq('RETRYING', $row2['status'] ?? '', 'Attempt 2 sets status=RETRYING');
+ts_assert_eq(2, (int) ($row2['attempts'] ?? 0), 'Attempt 2 increments attempts=2');
+ts_assert(strtotime((string) $row2['next_retry_at']) >= time() + 20, 'Attempt 2 schedules ~30s retry backoff');
+
+// Force due, fail attempt 3 -> FAILED (max_attempts=3)
+$mysqli->query("UPDATE gate_outbox_messages SET next_retry_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE id = {$leaseId}");
+$dispatcher->dispatchPending(1);
+$row3 = $gateModel->getOutboxMessageById($leaseId);
+ts_assert_eq('FAILED', $row3['status'] ?? '', 'Attempt 3 reaches max_attempts and sets status=FAILED');
+ts_assert_eq(3, (int) ($row3['attempts'] ?? 0), 'Attempt 3 increments attempts=3');
+
+// =====================================================================
+// 10. Real CI3 HTTP smoke test for /api/webhooks/syncpay, /api/internal/*, /gate/api/v1/*, /gate/scanner
+// =====================================================================
+$dbPass = (string) (getenv('TIKETSYNC_TEST_DB_PASS') !== false ? getenv('TIKETSYNC_TEST_DB_PASS') : '');
+if ($dbPass === '')
+{
+	foreach (array((string) tiketsync_config('DB_PASSWORD', ''), 'root', '') as $cand)
+	{
+		$probe = @new mysqli((string) tiketsync_config('DB_HOST', '127.0.0.1'), (string) tiketsync_config('DB_USER', 'root'), $cand, 'tiketsync_test', (int) tiketsync_config('DB_PORT', 3306));
+		if ($probe && ! $probe->connect_errno)
+		{
+			$dbPass = $cand;
+			$probe->close();
+			break;
+		}
+	}
+}
+
+$port = 18680 + (getmypid() % 200);
+$routerScript = sys_get_temp_dir() . '/tiketsync_t5_router_' . getmypid() . '.php';
+$errLog = sys_get_temp_dir() . '/tiketsync_t5_err_' . getmypid() . '.log';
+$rootDir = TIKETSYNC_ROOT;
+file_put_contents(
+	$routerScript,
+	"<?php\n"
+	. "\$path = parse_url(\$_SERVER['REQUEST_URI'], PHP_URL_PATH);\n"
+	. "\$file = " . var_export($rootDir, true) . " . \$path;\n"
+	. "if (\$path !== '/' && is_file(\$file)) { return false; }\n"
+	. "\$_SERVER['SCRIPT_NAME'] = '/index.php';\n"
+	. "\$_SERVER['PHP_SELF'] = '/index.php' . \$path;\n"
+	. "require " . var_export($rootDir . '/index.php', true) . ";\n"
+);
+
+$baseEnv = getenv();
+if ( ! is_array($baseEnv))
+{
+	$baseEnv = $_ENV;
+}
+$env = array_merge($baseEnv, array(
+	'DB_NAME' => 'tiketsync_test',
+	'DB_PASSWORD' => $dbPass,
+	'INTERNAL_EAI_SECRET' => $internalSecret,
+	'SYNCPAY_WEBHOOK_SECRET' => $webhookSecret,
+	'ORDER_ACCESS_SECRET' => $orderAccessSecret,
+	'APP_QR_SECRET' => $qrSecret,
+	'INTERNAL_TRANSPORT' => 'auto',
+	'CI_ENV' => 'testing',
+));
+
+$proc = proc_open(
+	array(PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $rootDir, $routerScript),
+	array(0 => array('pipe', 'r'), 1 => array('file', $errLog, 'w'), 2 => array('file', $errLog, 'a')),
+	$pipes,
+	$rootDir,
+	$env
+);
+$serverUp = false;
+if (is_resource($proc))
+{
+	$deadline = microtime(true) + 5.0;
+	while (microtime(true) < $deadline)
+	{
+		$sock = @fsockopen('127.0.0.1', $port, $eNo, $eStr, 0.2);
+		if (is_resource($sock))
+		{
+			fclose($sock);
+			$serverUp = true;
+			break;
+		}
+		usleep(100000);
+	}
+}
+ts_assert($serverUp, 'HTTP test server booted for Task 5 endpoints');
+
+if ($serverUp)
+{
+	$httpReq = function (string $method, string $path, array $headers = array(), string $rawBody = '') use ($port): array {
+		$ch = curl_init('http://127.0.0.1:' . $port . $path);
+		curl_setopt($ch, CURLOPT_CUSTOMREQUEST, $method);
+		curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+		curl_setopt($ch, CURLOPT_HEADER, true);
+		curl_setopt($ch, CURLOPT_FOLLOWLOCATION, false);
+		curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+		$hdrLines = array();
+		foreach ($headers as $hk => $hv)
+		{
+			$hdrLines[] = $hk . ': ' . $hv;
+		}
+		if (count($hdrLines) > 0)
+		{
+			curl_setopt($ch, CURLOPT_HTTPHEADER, $hdrLines);
+		}
+		if ($rawBody !== '' || in_array($method, array('POST', 'PUT', 'PATCH'), true))
+		{
+			curl_setopt($ch, CURLOPT_POSTFIELDS, $rawBody);
+		}
+		$raw = curl_exec($ch);
+		$status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+		$hdrSize = (int) curl_getinfo($ch, CURLINFO_HEADER_SIZE);
+		curl_close($ch);
+		$respBody = substr((string) $raw, $hdrSize);
+		return array(
+			'status' => $status,
+			'headers' => substr((string) $raw, 0, $hdrSize),
+			'body' => $respBody,
+			'json' => json_decode($respBody, true),
+		);
+	};
+
+	// Unsigned internal routes return 401
+	ts_assert_eq(401, $httpReq('GET', '/api/internal/events')['status'], 'HTTP: Unsigned GET /api/internal/events returns 401');
+	ts_assert_eq(401, $httpReq('GET', '/api/internal/summary')['status'], 'HTTP: Unsigned GET /api/internal/summary returns 401');
+	ts_assert_eq(401, $httpReq('GET', '/gate/api/v1/summary')['status'], 'HTTP: Unsigned GET /gate/api/v1/summary returns 401');
+	ts_assert_eq(401, $httpReq('POST', '/api/webhooks/syncpay', array('Content-Type' => 'application/json'), '{}')['status'], 'HTTP: Unsigned POST /api/webhooks/syncpay returns 401');
+
+	// Signed GET /api/internal/events and /gate/api/v1/summary return 200 JSON
+	$evSig = HmacSigner::signRequest('GET', '/api/internal/events', '', $internalSecret);
+	$evResp = $httpReq('GET', '/api/internal/events', array(
+		'X-Service-Timestamp' => (string) $evSig['timestamp'],
+		'X-Service-Signature' => $evSig['signature'],
+	));
+	ts_assert_eq(200, $evResp['status'], 'HTTP: Signed GET /api/internal/events returns 200');
+	ts_assert(is_array($evResp['json']['events'] ?? null) && count($evResp['json']['events']) >= 2, 'HTTP: /api/internal/events returns seeded events');
+
+	$sumSig = HmacSigner::signRequest('GET', '/gate/api/v1/summary', '', $internalSecret);
+	$sumResp = $httpReq('GET', '/gate/api/v1/summary', array(
+		'X-Service-Timestamp' => (string) $sumSig['timestamp'],
+		'X-Service-Signature' => $sumSig['signature'],
+	));
+	ts_assert_eq(200, $sumResp['status'], 'HTTP: Signed GET /gate/api/v1/summary returns 200');
+	ts_assert((int) ($sumResp['json']['issued_tickets'] ?? 0) >= 5, 'HTTP: /gate/api/v1/summary reports issued ticket counts');
+
+	// Role-guarded endpoints redirect/401 without session
+	$scannerResp = $httpReq('GET', '/gate/scanner');
+	ts_assert(in_array($scannerResp['status'], array(302, 307), true), 'HTTP: GET /gate/scanner requires staff login');
+	$checkInUnauth = $httpReq('POST', '/gate/api/v1/checkin', array('Accept' => 'application/json', 'Content-Type' => 'application/json'), '{}');
+	ts_assert_eq(401, $checkInUnauth['status'], 'HTTP: POST /gate/api/v1/checkin requires GATE/ADMIN session');
+
+	// Fetch a CSRF token from public catalog page so POST /gate/outbox/dispatch tests auth guard (401, not CSRF 403)
+	$catPage = $httpReq('GET', '/');
+	$csrfToken = '';
+	if (preg_match('/Set-Cookie:\s*tiketsync_csrf_cookie=([^;]+)/i', $catPage['headers'], $cm))
+	{
+		$csrfToken = urldecode($cm[1]);
+	}
+	$dispatchHeaders = array(
+		'Accept' => 'application/json',
+		'Content-Type' => 'application/x-www-form-urlencoded',
+	);
+	if ($csrfToken !== '')
+	{
+		$dispatchHeaders['Cookie'] = 'tiketsync_csrf_cookie=' . $csrfToken;
+	}
+	$dispatchBody = ($csrfToken !== '') ? ('tiketsync_csrf=' . rawurlencode($csrfToken)) : '';
+	$dispatchUnauth = $httpReq('POST', '/gate/outbox/dispatch', $dispatchHeaders, $dispatchBody);
+	ts_assert_eq(401, $dispatchUnauth['status'], 'HTTP: POST /gate/outbox/dispatch requires ADMIN session');
+
+	// Signed /gate/api/v1/orders/{code}/tickets returns SVG-ready QR tokens
+	$tPath = '/gate/api/v1/orders/' . rawurlencode($orderCode) . '/tickets';
+	$tSig = HmacSigner::signRequest('GET', $tPath, '', $internalSecret);
+	$tResp = $httpReq('GET', $tPath, array(
+		'X-Service-Timestamp' => (string) $tSig['timestamp'],
+		'X-Service-Signature' => $tSig['signature'],
+	));
+	ts_assert_eq(200, $tResp['status'], 'HTTP: Signed GET /gate/api/v1/orders/{code}/tickets returns 200');
+	ts_assert_eq(2, count($tResp['json']['tickets'] ?? array()), 'HTTP: Returned 2 signed tickets over HTTP');
+
+	// GET /order/{code}?k=... renders inline SVG QR pass when PAID
+	$happyOrderRow = $coreModel->getOrderByCode($orderCode);
+	$accessK = HmacSigner::deriveOrderAccessToken($orderCode, $happyOrderRow['access_salt'], $orderAccessSecret);
+	$passResp = $httpReq('GET', '/order/' . rawurlencode($orderCode) . '?k=' . rawurlencode($accessK));
+	ts_assert_eq(200, $passResp['status'], 'HTTP: GET /order/{code}?k=... renders 200 for PAID order');
+	ts_assert(strpos($passResp['body'], '<svg') !== false && strpos($passResp['body'], '<rect') !== false, 'HTTP: PAID order pass renders inline pure-SVG QR');
+}
+
+if (is_resource($proc))
+{
+	$statusInfo = proc_get_status($proc);
+	if (PHP_OS_FAMILY === 'Windows' && ! empty($statusInfo['pid']))
+	{
+		@exec('taskkill /F /T /PID ' . (int) $statusInfo['pid'] . ' >NUL 2>&1');
+	}
+	else
+	{
+		proc_terminate($proc);
+	}
+	foreach ($pipes as $pipe)
+	{
+		if (is_resource($pipe))
+		{
+			fclose($pipe);
+		}
+	}
+	proc_close($proc);
+}
+@unlink($errLog);
+@unlink($routerScript);
+
+$mysqli->close();
+ts_test_summary();

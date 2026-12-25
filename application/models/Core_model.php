@@ -686,6 +686,354 @@ class Core_model extends TiketSync_Core_model_base
 	}
 
 	/**
+	 * Fetch all events (including DRAFT/CLOSED) with nested tiers for internal service consumers.
+	 */
+	public function getAllEventsWithTiers(): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` '
+			. 'FROM `core_events` ORDER BY `event_date` ASC, `id` ASC';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing all events query: ' . $mysqli->error);
+		}
+		$events = $this->fetchEventRows($stmt);
+		$stmt->close();
+
+		if (count($events) === 0)
+		{
+			return array();
+		}
+
+		$eventIds = array();
+		foreach ($events as $ev)
+		{
+			$eventIds[] = (int) $ev['id'];
+		}
+		$tiersByEvent = $this->getTiersByEventIds($eventIds);
+		foreach ($events as &$ev)
+		{
+			$evId = (int) $ev['id'];
+			$ev['tiers'] = isset($tiersByEvent[$evId]) ? $tiersByEvent[$evId] : array();
+		}
+		unset($ev);
+
+		return $events;
+	}
+
+	/**
+	 * Atomically move seats from held_quota -> sold_quota guarded by held_quota >= ?.
+	 */
+	public function decrementTierHeldAndIncrementSold(int $tierId, int $qty): bool
+	{
+		if ($qty <= 0)
+		{
+			return false;
+		}
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_ticket_tiers` '
+			. 'SET `held_quota` = `held_quota` - ?, `sold_quota` = `sold_quota` + ? '
+			. 'WHERE `id` = ? AND `held_quota` >= ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing held->sold transfer: ' . $mysqli->error);
+		}
+		$stmt->bind_param('iiii', $qty, $qty, $tierId, $qty);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing held->sold transfer: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function incrementTierSoldQuota(int $tierId, int $qty): bool
+	{
+		if ($qty <= 0)
+		{
+			return false;
+		}
+		$mysqli = $this->getMysqli();
+		$sql = 'UPDATE `core_ticket_tiers` SET `sold_quota` = `sold_quota` + ? WHERE `id` = ?';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing sold_quota increment: ' . $mysqli->error);
+		}
+		$stmt->bind_param('ii', $qty, $tierId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing sold_quota increment: ' . $err);
+		}
+		$ok = ($stmt->affected_rows === 1);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function markOrderPaidPendingFulfillment(int $orderId, string $paidAt, ?string $chargeId = null): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "UPDATE `core_orders` "
+			. "SET `status` = 'PAID_PENDING_FULFILLMENT', "
+			. "`paid_at` = COALESCE(`paid_at`, ?), "
+			. "`payment_charge_id` = COALESCE(NULLIF(`payment_charge_id`, ''), ?) "
+			. "WHERE `id` = ?";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing PAID_PENDING_FULFILLMENT update: ' . $mysqli->error);
+		}
+		$chargeVal = ($chargeId !== null && $chargeId !== '') ? $chargeId : null;
+		$stmt->bind_param('ssi', $paidAt, $chargeVal, $orderId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing PAID_PENDING_FULFILLMENT update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows >= 0);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function markOrderLateConflict(int $orderId, string $paidAt, ?string $chargeId = null): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "UPDATE `core_orders` "
+			. "SET `status` = 'PAID_LATE_CONFLICT', "
+			. "`paid_at` = COALESCE(`paid_at`, ?), "
+			. "`payment_charge_id` = COALESCE(NULLIF(`payment_charge_id`, ''), ?) "
+			. "WHERE `id` = ?";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing PAID_LATE_CONFLICT update: ' . $mysqli->error);
+		}
+		$chargeVal = ($chargeId !== null && $chargeId !== '') ? $chargeId : null;
+		$stmt->bind_param('ssi', $paidAt, $chargeVal, $orderId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing PAID_LATE_CONFLICT update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows >= 0);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function markOrderPaidFulfilled(int $orderId, int $issuedCount, string $paidAt): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = "UPDATE `core_orders` "
+			. "SET `status` = 'PAID', `issued_ticket_count` = ?, `paid_at` = COALESCE(`paid_at`, ?) "
+			. "WHERE `id` = ?";
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing PAID update: ' . $mysqli->error);
+		}
+		$stmt->bind_param('isi', $issuedCount, $paidAt, $orderId);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing PAID update: ' . $err);
+		}
+		$ok = ($stmt->affected_rows >= 0);
+		$stmt->close();
+
+		return $ok;
+	}
+
+	public function getProcessedWebhookByKey(string $idempotencyKey): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `idempotency_key`, `source_service`, `event_type`, `charge_id`, '
+			. '`order_code`, `correlation_id`, `processing_result`, `received_at` '
+			. 'FROM `core_processed_webhooks` WHERE `idempotency_key` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing processed webhook lookup: ' . $mysqli->error);
+		}
+		$stmt->bind_param('s', $idempotencyKey);
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing processed webhook lookup: ' . $err);
+		}
+		$stmt->store_result();
+		$id = 0;
+		$key = '';
+		$source = '';
+		$eventType = '';
+		$chargeId = null;
+		$orderCode = null;
+		$corrId = null;
+		$result = '';
+		$receivedAt = '';
+		$stmt->bind_result($id, $key, $source, $eventType, $chargeId, $orderCode, $corrId, $result, $receivedAt);
+
+		$row = null;
+		if ($stmt->fetch())
+		{
+			$row = array(
+				'id' => (int) $id,
+				'idempotency_key' => (string) $key,
+				'source_service' => (string) $source,
+				'event_type' => (string) $eventType,
+				'charge_id' => $chargeId !== null ? (string) $chargeId : null,
+				'order_code' => $orderCode !== null ? (string) $orderCode : null,
+				'correlation_id' => $corrId !== null ? (string) $corrId : null,
+				'processing_result' => (string) $result,
+				'received_at' => (string) $receivedAt,
+			);
+		}
+		$stmt->close();
+
+		return $row;
+	}
+
+	/**
+	 * Insert processed webhook idempotency record. Returns false on duplicate errno 1062.
+	 */
+	public function insertProcessedWebhook(array $data): bool
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_processed_webhooks` '
+			. '(`idempotency_key`, `source_service`, `event_type`, `charge_id`, `order_code`, `correlation_id`, `processing_result`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing core_processed_webhooks insert: ' . $mysqli->error);
+		}
+
+		$idempKey = substr((string) $data['idempotency_key'], 0, 128);
+		$source = substr((string) ($data['source_service'] ?? 'SYNCPAY'), 0, 32);
+		$eventType = substr((string) $data['event_type'], 0, 48);
+		$chargeId = (isset($data['charge_id']) && $data['charge_id'] !== '') ? substr((string) $data['charge_id'], 0, 64) : null;
+		$orderCode = (isset($data['order_code']) && $data['order_code'] !== '') ? substr((string) $data['order_code'], 0, 64) : null;
+		$corrId = (isset($data['correlation_id']) && $data['correlation_id'] !== '') ? substr((string) $data['correlation_id'], 0, 64) : null;
+		$result = substr((string) ($data['processing_result'] ?? 'processed'), 0, 48);
+
+		$stmt->bind_param('sssssss', $idempKey, $source, $eventType, $chargeId, $orderCode, $corrId, $result);
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			if ($errno === 1062)
+			{
+				return false;
+			}
+			throw new RuntimeException('Failed inserting core_processed_webhooks row: ' . $err, $errno);
+		}
+		$stmt->close();
+
+		return true;
+	}
+
+	/**
+	 * Aggregate KPI summary strictly from core_* tables.
+	 */
+	public function getSummaryMetrics(): array
+	{
+		$mysqli = $this->getMysqli();
+		$summary = array(
+			'events_total' => 0,
+			'events_published' => 0,
+			'total_quota' => 0,
+			'held_quota' => 0,
+			'sold_quota' => 0,
+			'orders_total' => 0,
+			'orders_held' => 0,
+			'orders_paid' => 0,
+			'orders_pending_fulfillment' => 0,
+			'orders_late_conflict' => 0,
+			'orders_expired' => 0,
+			'orders_cancelled' => 0,
+			'gross_revenue_idr' => 0,
+		);
+
+		$res = $mysqli->query('SELECT `status`, COUNT(*) AS `cnt` FROM `core_events` GROUP BY `status`');
+		if ($res)
+		{
+			while ($row = $res->fetch_assoc())
+			{
+				$cnt = (int) $row['cnt'];
+				$summary['events_total'] += $cnt;
+				if ($row['status'] === 'PUBLISHED')
+				{
+					$summary['events_published'] = $cnt;
+				}
+			}
+			$res->free();
+		}
+
+		$res = $mysqli->query('SELECT COALESCE(SUM(`total_quota`),0) AS `tq`, COALESCE(SUM(`held_quota`),0) AS `hq`, COALESCE(SUM(`sold_quota`),0) AS `sq` FROM `core_ticket_tiers`');
+		if ($res)
+		{
+			if ($row = $res->fetch_assoc())
+			{
+				$summary['total_quota'] = (int) $row['tq'];
+				$summary['held_quota'] = (int) $row['hq'];
+				$summary['sold_quota'] = (int) $row['sq'];
+			}
+			$res->free();
+		}
+
+		$res = $mysqli->query('SELECT `status`, COUNT(*) AS `cnt`, COALESCE(SUM(`total_amount_idr`),0) AS `amt` FROM `core_orders` GROUP BY `status`');
+		if ($res)
+		{
+			while ($row = $res->fetch_assoc())
+			{
+				$cnt = (int) $row['cnt'];
+				$summary['orders_total'] += $cnt;
+				switch ($row['status'])
+				{
+					case 'HELD':
+						$summary['orders_held'] = $cnt;
+						break;
+					case 'PAID':
+						$summary['orders_paid'] = $cnt;
+						$summary['gross_revenue_idr'] += (int) $row['amt'];
+						break;
+					case 'PAID_PENDING_FULFILLMENT':
+						$summary['orders_pending_fulfillment'] = $cnt;
+						$summary['gross_revenue_idr'] += (int) $row['amt'];
+						break;
+					case 'PAID_LATE_CONFLICT':
+						$summary['orders_late_conflict'] = $cnt;
+						break;
+					case 'EXPIRED':
+						$summary['orders_expired'] = $cnt;
+						break;
+					case 'CANCELLED':
+						$summary['orders_cancelled'] = $cnt;
+						break;
+				}
+			}
+			$res->free();
+		}
+
+		return $summary;
+	}
+
+	/**
 	 * @param int[] $eventIds
 	 * @return array<int,array<int,array>>
 	 */

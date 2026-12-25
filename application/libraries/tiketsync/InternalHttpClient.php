@@ -94,6 +94,12 @@ class InternalHttpClient
 		if ($this->localKernel === null)
 		{
 			$this->localKernel = new LocalSignedHttpKernel($this->telemetry);
+			$routerFile = __DIR__ . '/LocalServiceRouter.php';
+			if (is_file($routerFile))
+			{
+				require_once $routerFile;
+				LocalServiceRouter::attachFallback($this->localKernel, $this->telemetry);
+			}
 		}
 		return $this->localKernel;
 	}
