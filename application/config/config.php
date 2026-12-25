@@ -59,7 +59,12 @@ $config['csrf_exclude_uris'] = array(
 	'api/webhooks/syncpay',
 	'api/internal/.*',
 	'syncpay/api/v1/.*',
-	'gate/api/v1/.*',
+	'gate/api/v1/issue',
+	'gate/api/v1/orders/.*',
+	'gate/api/v1/summary',
+	'gate/api/v1/tickets/.*/void',
+	'gate/api/v1/tickets',
+	'gate/api/v1/outbox',
 );
 
 $config['compress_output'] = FALSE;

@@ -29,8 +29,17 @@
 	var camStatusEl = document.getElementById('camera-status');
 
 	var actionUrl = form.getAttribute('action') || '/gate/api/v1/checkin';
-	var csrfInput = form.querySelector('input[name="tiketsync_csrf"]');
-	var csrfName = csrfInput ? csrfInput.getAttribute('name') : '';
+	var csrfName = form.getAttribute('data-csrf-name') || '';
+	var csrfInput = null;
+	if (csrfName) {
+		var hiddenInputs = form.querySelectorAll('input[type="hidden"]');
+		for (var i = 0; i < hiddenInputs.length; i++) {
+			if (hiddenInputs[i].getAttribute('name') === csrfName) {
+				csrfInput = hiddenInputs[i];
+				break;
+			}
+		}
+	}
 	var csrfVal = csrfInput ? csrfInput.value : '';
 
 	var scanner = null;
@@ -220,12 +229,11 @@
 		}
 		setVerdict('idle', 'MEMERIKSA TIKET', 'Memverifikasi tanda tangan HMAC dan status check-in.', []);
 
-		var payload = {
-			qr_token: cleanToken,
-			event_ref: selectedEvent
-		};
+		var params = new URLSearchParams();
+		params.set('qr_token', cleanToken);
+		params.set('event_ref', selectedEvent);
 		if (csrfName && csrfVal) {
-			payload[csrfName] = csrfVal;
+			params.set(csrfName, csrfVal);
 		}
 
 		fetch(actionUrl, {
@@ -233,9 +241,9 @@
 			credentials: 'same-origin',
 			headers: {
 				'Accept': 'application/json',
-				'Content-Type': 'application/json'
+				'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
 			},
-			body: JSON.stringify(payload)
+			body: params.toString()
 		})
 			.then(function (resp) {
 				return resp.text().then(function (text) {
@@ -302,10 +310,25 @@
 		}
 	}
 
+	function restoreCameraPlaceholder() {
+		if (!readerEl) {
+			return;
+		}
+		readerEl.innerHTML = '';
+		var wrap = document.createElement('div');
+		wrap.className = 'mc-camera-placeholder';
+		wrap.innerHTML = icons.svg('camera', 28);
+		var label = document.createElement('span');
+		label.textContent = 'Area pemindaian kamera';
+		wrap.appendChild(label);
+		readerEl.appendChild(wrap);
+	}
+
 	function stopCamera() {
 		if (!scanner || !cameraRunning) {
 			if (startCamBtn) { startCamBtn.disabled = false; }
 			if (stopCamBtn) { stopCamBtn.disabled = true; }
+			restoreCameraPlaceholder();
 			return;
 		}
 		scanner.stop()
@@ -314,6 +337,7 @@
 				cameraRunning = false;
 				if (startCamBtn) { startCamBtn.disabled = false; }
 				if (stopCamBtn) { stopCamBtn.disabled = true; }
+				restoreCameraPlaceholder();
 				setCameraStatus('Kamera nonaktif. Input manual dan pemindai USB tetap aktif.');
 			});
 	}
@@ -369,6 +393,7 @@
 				cameraRunning = false;
 				if (startCamBtn) { startCamBtn.disabled = false; }
 				if (stopCamBtn) { stopCamBtn.disabled = true; }
+				restoreCameraPlaceholder();
 				setCameraStatus('Izin kamera ditolak atau tidak tersedia. Gunakan input manual atau USB.');
 			});
 	}

@@ -533,12 +533,29 @@ if ($serverUp)
 	ts_assert(strpos($scannerResp['body'], 'assets/js/scanner.js') !== false, 'Scanner loads scanner.js');
 	ts_assert(strpos($scannerResp['body'], $newSlug) !== false, 'New Event appears in Gate Scanner dropdown');
 	ts_assert(strpos($scannerResp['body'], '/gate/api/v1/checkin') !== false, 'Scanner preserves /gate/api/v1/checkin form action');
+	ts_assert(strpos($scannerResp['body'], 'data-csrf-name="tiketsync_csrf"') !== false, 'Scanner form exposes data-csrf-name');
+	$qrReaderInner = preg_match('/<div\s+id="qr-reader"[^>]*>(.*?)<\/div>\s*<p\s+id="camera-status"/s', $scannerResp['body'], $qrm) === 1 ? $qrm[1] : '';
+	ts_assert($qrReaderInner !== '' && strpos($qrReaderInner, 'id="camera-status"') === false, 'Scanner places #camera-status outside #qr-reader so Html5Qrcode.clearElement() preserves it');
+
+	$gateCsrf = t7_extract_csrf($scannerResp['body']);
+	$checkinNoCsrf = t7_http(
+		'POST',
+		$baseUrl . '/gate/api/v1/checkin',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'qr_token' => $ticket1Token,
+			'event_ref' => 'soundwave-campus-fest-2027',
+		)),
+		$gateJar
+	);
+	ts_assert_eq(403, $checkinNoCsrf['status'], 'POST /gate/api/v1/checkin rejects missing CSRF with 403');
 
 	$checkin1 = t7_http(
 		'POST',
 		$baseUrl . '/gate/api/v1/checkin',
-		array('Accept' => 'application/json', 'Content-Type' => 'application/json'),
-		json_encode(array(
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $gateCsrf,
 			'qr_token' => $ticket1Token,
 			'event_ref' => 'soundwave-campus-fest-2027',
 		)),
@@ -565,8 +582,9 @@ if ($serverUp)
 	$checkinVoided = t7_http(
 		'POST',
 		$baseUrl . '/gate/api/v1/checkin',
-		array('Accept' => 'application/json', 'Content-Type' => 'application/json'),
-		json_encode(array(
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $gateCsrf,
 			'qr_token' => $ticket2Token,
 			'event_ref' => 'soundwave-campus-fest-2027',
 		)),
@@ -575,7 +593,12 @@ if ($serverUp)
 	ts_assert_eq(409, $checkinVoided['status'], 'Scanning voided ticket returns 409');
 	ts_assert_eq('VOIDED', (string) ($checkinVoided['json']['verdict'] ?? ''), 'Scanning voided ticket verdict is VOIDED');
 
-	// Logout clears session cleanly
+	// GET /auth/logout must be rejected (405) without clearing session; POST /auth/logout with CSRF logs out
+	$getLogoutResp = t7_http('GET', $baseUrl . '/auth/logout', array(), '', $adminJar);
+	ts_assert_eq(405, $getLogoutResp['status'], 'GET /auth/logout is rejected with 405 method_not_allowed');
+	$stillLoggedIn = t7_http('GET', $baseUrl . '/admin', array(), '', $adminJar);
+	ts_assert_eq(200, $stillLoggedIn['status'], 'Rejected GET /auth/logout preserves active ADMIN session');
+
 	$logoutResp = t7_http(
 		'POST',
 		$baseUrl . '/auth/logout',

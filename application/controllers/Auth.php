@@ -88,10 +88,16 @@ class Auth extends MY_Controller
 	}
 
 	/**
-	 * GET|POST /auth/logout
+	 * POST /auth/logout
 	 */
 	public function logout(): void
 	{
+		if (strtoupper((string) $this->input->method(true)) !== 'POST')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
 		$this->session->unset_userdata('tiketsync_staff');
 		$this->session->sess_regenerate(TRUE);
 		redirect(base_url('auth/login'), 'location', 302);

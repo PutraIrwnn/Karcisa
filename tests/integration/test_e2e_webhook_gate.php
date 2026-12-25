@@ -661,10 +661,12 @@ if ($serverUp)
 	// Role-guarded endpoints redirect/401 without session
 	$scannerResp = $httpReq('GET', '/gate/scanner');
 	ts_assert(in_array($scannerResp['status'], array(302, 307), true), 'HTTP: GET /gate/scanner requires staff login');
-	$checkInUnauth = $httpReq('POST', '/gate/api/v1/checkin', array('Accept' => 'application/json', 'Content-Type' => 'application/json'), '{}');
-	ts_assert_eq(401, $checkInUnauth['status'], 'HTTP: POST /gate/api/v1/checkin requires GATE/ADMIN session');
 
-	// Fetch a CSRF token from public catalog page so POST /gate/outbox/dispatch tests auth guard (401, not CSRF 403)
+	// Missing CSRF on browser-authenticated POST /gate/api/v1/checkin returns 403
+	$checkInNoCsrf = $httpReq('POST', '/gate/api/v1/checkin', array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'), 'qr_token=test');
+	ts_assert_eq(403, $checkInNoCsrf['status'], 'HTTP: POST /gate/api/v1/checkin rejects missing CSRF with 403');
+
+	// Fetch a CSRF token from public catalog page so POST /gate/api/v1/checkin and /gate/outbox/dispatch test auth guard (401, not CSRF 403)
 	$catPage = $httpReq('GET', '/');
 	$csrfToken = '';
 	if (preg_match('/Set-Cookie:\s*tiketsync_csrf_cookie=([^;]+)/i', $catPage['headers'], $cm))
@@ -680,6 +682,8 @@ if ($serverUp)
 		$dispatchHeaders['Cookie'] = 'tiketsync_csrf_cookie=' . $csrfToken;
 	}
 	$dispatchBody = ($csrfToken !== '') ? ('tiketsync_csrf=' . rawurlencode($csrfToken)) : '';
+	$checkInUnauth = $httpReq('POST', '/gate/api/v1/checkin', $dispatchHeaders, $dispatchBody);
+	ts_assert_eq(401, $checkInUnauth['status'], 'HTTP: POST /gate/api/v1/checkin requires GATE/ADMIN session');
 	$dispatchUnauth = $httpReq('POST', '/gate/outbox/dispatch', $dispatchHeaders, $dispatchBody);
 	ts_assert_eq(401, $dispatchUnauth['status'], 'HTTP: POST /gate/outbox/dispatch requires ADMIN session');
 

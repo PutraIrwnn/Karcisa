@@ -32,9 +32,10 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 			<div id="qr-reader" class="mc-camera-stage">
 				<div class="mc-camera-placeholder">
 					<?php echo ts_icon('camera', 28); ?>
-					<span id="camera-status">Kamera nonaktif. Klik Aktifkan kamera atau gunakan input manual di samping.</span>
+					<span>Area pemindaian kamera</span>
 				</div>
 			</div>
+			<p id="camera-status" class="field-hint" role="status" aria-live="polite" style="margin:8px 0 0">Kamera nonaktif. Klik Aktifkan kamera atau gunakan input manual di samping.</p>
 			<div class="mc-scanner-controls">
 				<button class="btn btn-primary" id="btn-camera-start" type="button">
 					<?php echo ts_icon('camera', 16); ?>
@@ -52,7 +53,7 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 
 		<section class="panel" aria-labelledby="heading-manual">
 			<h2 id="heading-manual" class="section-title">Verifikasi manual dan USB</h2>
-			<form id="scan-form" class="stack-sm" method="post" action="<?php echo htmlspecialchars(base_url('gate/api/v1/checkin'), ENT_QUOTES, 'UTF-8'); ?>">
+			<form id="scan-form" class="stack-sm" method="post" action="<?php echo htmlspecialchars(base_url('gate/api/v1/checkin'), ENT_QUOTES, 'UTF-8'); ?>" data-csrf-name="<?php echo htmlspecialchars($csrfTokenName, ENT_QUOTES, 'UTF-8'); ?>">
 				<input type="hidden" name="<?php echo htmlspecialchars($csrfTokenName, ENT_QUOTES, 'UTF-8'); ?>" value="<?php echo htmlspecialchars($csrfTokenHash, ENT_QUOTES, 'UTF-8'); ?>">
 
 				<div class="field">
