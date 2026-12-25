@@ -72,7 +72,7 @@ class WebhookReceiverModule
 		$this->telemetry = $telemetry;
 		$this->webhookSecret = ($webhookSecret !== null)
 			? $webhookSecret
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET') : '');
 	}
 
 	/**
@@ -123,9 +123,7 @@ class WebhookReceiverModule
 		$orderCode = trim((string) ($payload['external_order_code'] ?? ($payload['order_code'] ?? '')));
 		$chargeId = trim((string) ($payload['charge_id'] ?? ''));
 		$amountIdr = array_key_exists('amount_idr', $payload) ? (int) $payload['amount_idr'] : null;
-		$paidAt = (isset($payload['paid_at']) && is_string($payload['paid_at']) && trim($payload['paid_at']) !== '')
-			? trim($payload['paid_at'])
-			: date('Y-m-d H:i:s');
+		$paidAt = $this->normalizePaidAt($payload['paid_at'] ?? null);
 		$corrId = ($headerCorr !== '') ? $headerCorr : trim((string) ($payload['correlation_id'] ?? ''));
 		if ($corrId === '')
 		{
@@ -251,9 +249,7 @@ class WebhookReceiverModule
 	public function applyReconciledPaidCharge(array $order, array $charge, string $corrId): array
 	{
 		$chargeId = trim((string) ($charge['charge_id'] ?? ($order['payment_charge_id'] ?? '')));
-		$paidAt = (isset($charge['paid_at']) && is_string($charge['paid_at']) && trim($charge['paid_at']) !== '')
-			? trim($charge['paid_at'])
-			: date('Y-m-d H:i:s');
+		$paidAt = $this->normalizePaidAt($charge['paid_at'] ?? null);
 		$idempKey = ($chargeId !== '') ? ('pay_paid_' . $chargeId) : ('reconcile_paid_' . $order['order_code']);
 
 		$res = $this->processPaidTransition($order, $chargeId, $paidAt, $idempKey, $corrId);
@@ -644,6 +640,25 @@ class WebhookReceiverModule
 		{
 			throw new RuntimeException('held_quota underflow guard during late PAID reclaim.');
 		}
+	}
+
+	/**
+	 * Normalize incoming paid_at (including ISO 8601) to MySQL DATETIME (Y-m-d H:i:s).
+	 *
+	 * @param mixed $rawPaidAt
+	 */
+	private function normalizePaidAt($rawPaidAt): string
+	{
+		if (is_string($rawPaidAt) && trim($rawPaidAt) !== '')
+		{
+			$ts = strtotime(trim($rawPaidAt));
+			if ($ts !== false)
+			{
+				return date('Y-m-d H:i:s', $ts);
+			}
+		}
+
+		return date('Y-m-d H:i:s');
 	}
 
 	private function insertWebhookIgnoreDup(

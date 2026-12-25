@@ -504,7 +504,7 @@
       aspect-ratio: auto;
     }
 
-    /* Guarantee >= 15x15 cm physical QR print size (190mm inner scannable area + padding) */
+    /* Guarantee >= 15x15 cm physical QR print size (208mm inner SVG / ~158mm data matrix) */
     .qr-frame {
       width: 240mm;
       height: 240mm;
@@ -654,7 +654,7 @@
             </div>
 
             <p class="qr-url" id="banner-url">https://tiket.example.com/</p>
-            <p class="qr-note">Ukuran cetak QR aktual 24 &times; 24 cm (kontainer) / 19 &times; 19 cm (matriks murni, melampaui syarat &ge;15 &times; 15 cm)</p>
+            <p class="qr-note">Ukuran cetak QR aktual 15,8 &times; 15,8 cm matriks murni (frame 24 &times; 24 cm, melampaui syarat &ge;15 &times; 15 cm)</p>
           </div>
 
           <div class="perforation" aria-hidden="true"></div>

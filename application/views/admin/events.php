@@ -116,7 +116,7 @@ $renderContent = function () use ($eventList, $okMsg, $errMsg, $csrfTokenName, $
 							</div>
 							<div class="field">
 								<label class="field-label" for="tier-price-<?php echo $evId; ?>">Harga (Rp)</label>
-								<input class="input tabular" id="tier-price-<?php echo $evId; ?>" name="price_idr" type="number" min="0" step="1000" required value="50000">
+								<input class="input tabular" id="tier-price-<?php echo $evId; ?>" name="price_idr" type="number" min="1" step="1" required value="50000">
 							</div>
 							<div class="field">
 								<label class="field-label" for="tier-quota-<?php echo $evId; ?>">Kuota</label>
@@ -193,7 +193,7 @@ $renderContent = function () use ($eventList, $okMsg, $errMsg, $csrfTokenName, $
 				<div class="mc-form-row">
 					<div class="field">
 						<label class="field-label" for="init-tier-price">Harga awal (Rp)</label>
-						<input class="input tabular" id="init-tier-price" name="tier_price_idr" type="number" min="0" step="1000" value="50000">
+						<input class="input tabular" id="init-tier-price" name="tier_price_idr" type="number" min="1" step="1" value="50000">
 					</div>
 					<div class="field">
 						<label class="field-label" for="init-tier-quota">Kuota awal</label>

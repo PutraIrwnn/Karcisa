@@ -69,7 +69,8 @@ if ( ! function_exists('tiketsync_defaults'))
 if ( ! function_exists('tiketsync_config'))
 {
 	/**
-	 * Precedence: getenv($key) -> tiketsync.local.php -> caller $default -> built-in default.
+	 * Precedence: getenv($key) -> $_ENV[$key] -> non-HTTP_* $_SERVER[$key]
+	 *             -> tiketsync.local.php -> tiketsync_defaults() -> caller $default.
 	 *
 	 * @param string $key
 	 * @param mixed  $default
@@ -83,19 +84,29 @@ if ( ! function_exists('tiketsync_config'))
 			return $env;
 		}
 
+		if (array_key_exists($key, $_ENV))
+		{
+			return $_ENV[$key];
+		}
+
+		if (strncasecmp($key, 'HTTP_', 5) !== 0 && array_key_exists($key, $_SERVER))
+		{
+			return $_SERVER[$key];
+		}
+
 		$local = tiketsync_local_overrides();
 		if (array_key_exists($key, $local))
 		{
 			return $local[$key];
 		}
 
-		if ($default !== null)
+		$defaults = tiketsync_defaults();
+		if (array_key_exists($key, $defaults))
 		{
-			return $default;
+			return $defaults[$key];
 		}
 
-		$defaults = tiketsync_defaults();
-		return array_key_exists($key, $defaults) ? $defaults[$key] : null;
+		return $default;
 	}
 }
 

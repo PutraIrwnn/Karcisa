@@ -40,7 +40,7 @@ class Core_internal extends MY_Controller
 		$httpClient = new InternalHttpClient($this->telemetry);
 		$fulfillment = new GateHttpFulfillmentAdapter($httpClient);
 		$this->webhookReceiver = new WebhookReceiverModule($this->coreModel, $fulfillment, $this->telemetry);
-		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET', '');
+		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET');
 	}
 
 	/**

@@ -51,7 +51,7 @@ class Gate extends MY_Controller
 		$this->signer = new TicketSignerModule($this->gateModel);
 		$this->checkInModule = new GateCheckInModule($this->gateModel, $this->signer, $this->telemetry);
 		$this->outboxDispatcher = new OutboxDispatcherModule($this->gateModel, $this->telemetry, array(), $this->signer);
-		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET', '');
+		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET');
 	}
 
 	/**

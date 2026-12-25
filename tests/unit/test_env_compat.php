@@ -110,19 +110,172 @@ ts_env_assert(
 	'CI3 is_https() matches is_https_request() for X-Forwarded-Ssl, port 443, Front-End-Https, and plain HTTP'
 );
 
-// 4b. tiketsync_config() env override and default
-$prevVal = getenv('HOLD_TTL_MINUTES');
+// 4b. tiketsync_config() env / $_ENV / $_SERVER precedence and zero-local-override default
+$prevHoldEnv = getenv('HOLD_TTL_MINUTES');
+$prevEnvSuper = $_ENV;
+$prevServerSuper = $_SERVER;
+
+// Putenv (getenv) wins over $_ENV and $_SERVER
 putenv('HOLD_TTL_MINUTES=15');
-ts_env_assert((string) tiketsync_config('HOLD_TTL_MINUTES', '10') === '15', 'tiketsync_config prefers getenv() override');
-if ($prevVal === false)
+$_ENV['HOLD_TTL_MINUTES'] = '25';
+$_SERVER['HOLD_TTL_MINUTES'] = '35';
+ts_env_assert((string) tiketsync_config('HOLD_TTL_MINUTES', '10') === '15', 'tiketsync_config prefers getenv() override over $_ENV and $_SERVER');
+
+// $_ENV wins over $_SERVER when getenv() is unset
+putenv('HOLD_TTL_MINUTES');
+ts_env_assert((string) tiketsync_config('HOLD_TTL_MINUTES', '10') === '25', 'tiketsync_config falls back to $_ENV when getenv() is unset');
+
+// Non-HTTP_* $_SERVER (e.g. Nginx fastcgi_param) works when getenv() and $_ENV are unset
+unset($_ENV['HOLD_TTL_MINUTES']);
+ts_env_assert((string) tiketsync_config('HOLD_TTL_MINUTES', '10') === '35', 'tiketsync_config falls back to non-HTTP_* $_SERVER when getenv() and $_ENV are unset');
+
+// $_SERVER['HTTP_*'] headers MUST NOT spoof config keys
+$_SERVER['HTTP_APP_QR_SECRET'] = 'spoofed-header-secret';
+$_SERVER['HTTP_X_SPOOF_CFG'] = 'spoofed-header-val';
+ts_env_assert(tiketsync_config('HTTP_APP_QR_SECRET') === null, 'tiketsync_config ignores HTTP_* keys in $_SERVER');
+ts_env_assert((string) tiketsync_config('HTTP_X_SPOOF_CFG', 'safe_default') === 'safe_default', 'tiketsync_config returns caller default for HTTP_* $_SERVER spoof attempt');
+
+// Restore env / superglobals
+$_ENV = $prevEnvSuper;
+$_SERVER = $prevServerSuper;
+if ($prevHoldEnv === false)
 {
 	putenv('HOLD_TTL_MINUTES');
 }
 else
 {
-	putenv('HOLD_TTL_MINUTES=' . $prevVal);
+	putenv('HOLD_TTL_MINUTES=' . $prevHoldEnv);
 }
 ts_env_assert((string) tiketsync_config('NONEXISTENT_KEY_XYZ', 'fallback_ok') === 'fallback_ok', 'tiketsync_config returns default when unset');
+
+// 4c. Isolated fresh subprocess boot with ZERO tiketsync.local.php and ZERO secret env vars
+$zeroCfgDir = sys_get_temp_dir() . '/tiketsync_zerocfg_' . getmypid();
+@mkdir($zeroCfgDir, 0777, true);
+copy($tiketsyncConfigFile, $zeroCfgDir . '/tiketsync.php');
+$zeroProbeFile = $zeroCfgDir . '/probe.php';
+$zeroProbeCode = <<<'PHPPROBE'
+<?php
+$tmpCfg = __DIR__ . '/tiketsync.php';
+require_once $tmpCfg;
+$root = %ROOT%;
+require_once $root . '/application/libraries/tiketsync/HmacSigner.php';
+require_once $root . '/application/libraries/tiketsync/TicketSignerModule.php';
+require_once $root . '/application/libraries/tiketsync/InternalHttpClient.php';
+require_once $root . '/application/libraries/tiketsync/LocalSignedHttpKernel.php';
+require_once $root . '/application/libraries/tiketsync/InventoryHoldModule.php';
+require_once $root . '/application/libraries/tiketsync/SyncPayEngine.php';
+require_once $root . '/application/libraries/tiketsync/WebhookReceiverModule.php';
+
+$defaults = tiketsync_defaults();
+$secretKeys = array('APP_QR_SECRET', 'INTERNAL_EAI_SECRET', 'SYNCPAY_WEBHOOK_SECRET', 'ORDER_ACCESS_SECRET');
+$resolved = array();
+$emptyCallResolved = array();
+foreach ($secretKeys as $k) {
+	$resolved[$k] = (string) tiketsync_config($k);
+	$emptyCallResolved[$k] = (string) tiketsync_config($k, '');
+}
+
+$signer = new TicketSignerModule(null);
+$pid = TicketSignerModule::generatePublicId();
+$token = $signer->signTicket($pid);
+$verifyQr = $signer->verifyToken($token);
+
+$kernel = new LocalSignedHttpKernel();
+$kernel->registerRoute('GET', '/api/internal/ping', function () {
+	return array('status' => 200, 'json' => array('pong' => true));
+});
+$kernel->registerRoute('POST', '/api/webhooks/syncpay', function () {
+	return array('status' => 200, 'json' => array('status' => 'processed'));
+});
+
+$intSigned = HmacSigner::signRequest('GET', '/api/internal/ping', '', $resolved['INTERNAL_EAI_SECRET']);
+$intResp = $kernel->dispatch('GET', '/api/internal/ping', array(
+	'X-Service-Timestamp' => (string) $intSigned['timestamp'],
+	'X-Service-Signature' => $intSigned['signature'],
+), '');
+
+$whBody = '{"ok":true}';
+$whSigned = HmacSigner::signRequest('POST', '/api/webhooks/syncpay', $whBody, $resolved['SYNCPAY_WEBHOOK_SECRET']);
+$whResp = $kernel->dispatch('POST', '/api/webhooks/syncpay', array(
+	'X-Service-Timestamp' => (string) $whSigned['timestamp'],
+	'X-Service-Signature' => $whSigned['signature'],
+), $whBody);
+
+$orderTok = HmacSigner::deriveOrderAccessToken('ORD-ZERO-1', '0123456789abcdef0123456789abcdef', $resolved['ORDER_ACCESS_SECRET']);
+$orderTokOk = HmacSigner::verifyOrderAccessToken('ORD-ZERO-1', '0123456789abcdef0123456789abcdef', $orderTok, $resolved['ORDER_ACCESS_SECRET']);
+
+echo json_encode(array(
+	'local_overrides_count' => count(tiketsync_local_overrides()),
+	'defaults' => $defaults,
+	'resolved' => $resolved,
+	'empty_call_resolved' => $emptyCallResolved,
+	'custom_fallback' => tiketsync_config('CUSTOM_UNSET_KEY', 'fallback'),
+	'qr_ok' => ($verifyQr['ok'] === true && $verifyQr['ticket_public_id'] === $pid),
+	'internal_status' => (int) ($intResp['status'] ?? 0),
+	'webhook_status' => (int) ($whResp['status'] ?? 0),
+	'order_tok_ok' => $orderTokOk,
+));
+PHPPROBE;
+$zeroProbeCode = str_replace('%ROOT%', var_export($root, true), $zeroProbeCode);
+file_put_contents($zeroProbeFile, $zeroProbeCode);
+
+$cleanEnv = array();
+foreach (array('SystemRoot', 'SYSTEMROOT', 'COMSPEC', 'ComSpec', 'PATHEXT', 'WINDIR', 'PATH', 'Path', 'TEMP', 'TMP', 'HOME') as $keepKey)
+{
+	$kv = getenv($keepKey);
+	if ($kv !== false)
+	{
+		$cleanEnv[$keepKey] = $kv;
+	}
+}
+$zeroOut = '';
+$zeroExit = 1;
+$zeroProc = proc_open(
+	array(PHP_BINARY, $zeroProbeFile),
+	array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+	$zeroPipes,
+	$zeroCfgDir,
+	$cleanEnv
+);
+if (is_resource($zeroProc))
+{
+	fclose($zeroPipes[0]);
+	$zeroOut = (string) stream_get_contents($zeroPipes[1]) . (string) stream_get_contents($zeroPipes[2]);
+	fclose($zeroPipes[1]);
+	fclose($zeroPipes[2]);
+	$zeroExit = proc_close($zeroProc);
+}
+@unlink($zeroProbeFile);
+@unlink($zeroCfgDir . '/tiketsync.php');
+@rmdir($zeroCfgDir);
+
+$zeroData = json_decode($zeroOut, true);
+ts_env_assert(
+	$zeroExit === 0 && is_array($zeroData) && ($zeroData['local_overrides_count'] ?? -1) === 0,
+	'Isolated zero-config subprocess runs without tiketsync.local.php (out: ' . trim($zeroOut) . ')'
+);
+$zeroSecretsOk = is_array($zeroData)
+	&& ($zeroData['resolved']['APP_QR_SECRET'] ?? '') === ($zeroData['defaults']['APP_QR_SECRET'] ?? 'x')
+	&& ($zeroData['resolved']['INTERNAL_EAI_SECRET'] ?? '') === ($zeroData['defaults']['INTERNAL_EAI_SECRET'] ?? 'x')
+	&& ($zeroData['resolved']['SYNCPAY_WEBHOOK_SECRET'] ?? '') === ($zeroData['defaults']['SYNCPAY_WEBHOOK_SECRET'] ?? 'x')
+	&& ($zeroData['resolved']['ORDER_ACCESS_SECRET'] ?? '') === ($zeroData['defaults']['ORDER_ACCESS_SECRET'] ?? 'x')
+	&& ($zeroData['empty_call_resolved']['APP_QR_SECRET'] ?? '') === ($zeroData['defaults']['APP_QR_SECRET'] ?? 'x')
+	&& ($zeroData['empty_call_resolved']['INTERNAL_EAI_SECRET'] ?? '') === ($zeroData['defaults']['INTERNAL_EAI_SECRET'] ?? 'x')
+	&& ($zeroData['empty_call_resolved']['SYNCPAY_WEBHOOK_SECRET'] ?? '') === ($zeroData['defaults']['SYNCPAY_WEBHOOK_SECRET'] ?? 'x')
+	&& ($zeroData['empty_call_resolved']['ORDER_ACCESS_SECRET'] ?? '') === ($zeroData['defaults']['ORDER_ACCESS_SECRET'] ?? 'x')
+	&& ($zeroData['custom_fallback'] ?? '') === 'fallback';
+ts_env_assert(
+	$zeroSecretsOk,
+	'Zero-config boot resolves all 4 secrets to tiketsync_defaults() even when caller passes empty string default'
+);
+ts_env_assert(
+	is_array($zeroData)
+		&& ($zeroData['qr_ok'] ?? false) === true
+		&& ($zeroData['internal_status'] ?? 0) === 200
+		&& ($zeroData['webhook_status'] ?? 0) === 200
+		&& ($zeroData['order_tok_ok'] ?? false) === true,
+	'Zero-config boot signs and verifies QR, internal HMAC, webhook HMAC, and order access tokens cleanly'
+);
 
 // 5. All 21 patched CI3 core classes have #[AllowDynamicProperties] and pass php -l
 $patchedClasses = array(
@@ -386,6 +539,25 @@ if ($mysqli !== null)
 		$probeCode === 0 && is_array($probeData) && ($probeData['tz'] ?? '') === '+07:00' && strpos((string) ($probeData['mode'] ?? ''), 'STRICT_ALL_TABLES') !== false,
 		'CI3 mysqli_driver sets session time_zone=+07:00 and STRICT_ALL_TABLES on connect (got ' . implode(' ', $probeOut) . ')'
 	);
+
+	// Verify mysqli_driver.php uses CONCAT_WS(",", NULLIF(@@sql_mode, ""), "STRICT_ALL_TABLES") and avoids leading comma
+	$mysqliDriverSrc = (string) file_get_contents($root . '/system/database/drivers/mysqli/mysqli_driver.php');
+	ts_env_assert(
+		strpos($mysqliDriverSrc, 'CONCAT_WS(",", NULLIF(@@sql_mode, ""), "STRICT_ALL_TABLES")') !== false
+			&& strpos($mysqliDriverSrc, 'CONCAT(@@sql_mode, ",", "STRICT_ALL_TABLES")') === false,
+		'mysqli_driver.php uses CONCAT_WS(",", NULLIF(@@sql_mode, ""), "STRICT_ALL_TABLES") without leading comma'
+	);
+	$mysqli->query("SET SESSION sql_mode = ''");
+	$emptyModeOk = $mysqli->query('SET SESSION sql_mode = CONCAT_WS(",", NULLIF(@@sql_mode, ""), "STRICT_ALL_TABLES"), time_zone = "+07:00"');
+	$emptyModeRow = $mysqli->query('SELECT @@session.sql_mode AS mode')->fetch_assoc();
+	ts_env_assert(
+		$emptyModeOk === true && ($emptyModeRow['mode'] ?? '') === 'STRICT_ALL_TABLES',
+		'CONCAT_WS sql_mode query works cleanly when @@sql_mode is empty'
+	);
+	$mysqliLintOut = array();
+	$mysqliLintCode = 0;
+	exec(escapeshellarg($phpBin) . ' -l ' . escapeshellarg($root . '/system/database/drivers/mysqli/mysqli_driver.php') . ' 2>&1', $mysqliLintOut, $mysqliLintCode);
+	ts_env_assert($mysqliLintCode === 0, 'system/database/drivers/mysqli/mysqli_driver.php passes php -l');
 
 	// Verify CI3 config files parse cleanly
 	$cfgToLint = array('autoload.php', 'config.php', 'database.php', 'routes.php', 'tiketsync.php');

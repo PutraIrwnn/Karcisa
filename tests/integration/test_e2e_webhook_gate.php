@@ -527,6 +527,53 @@ ts_assert_eq('FAILED', $row3['status'] ?? '', 'Attempt 3 reaches max_attempts an
 ts_assert_eq(3, (int) ($row3['attempts'] ?? 0), 'Attempt 3 increments attempts=3');
 
 // =====================================================================
+// 9b. ISO 8601 paid_at normalization under STRICT_ALL_TABLES
+// =====================================================================
+$isoHold = $holdModule->createHoldOrder(1, 1, 1, array(
+	'name' => 'ISO PaidAt Buyer',
+	'email' => 'isopaid@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-iso-paidat');
+$isoOrderCode = (string) $isoHold['order']['order_code'];
+$isoChargeId = (string) $isoHold['charge']['charge_id'];
+$isoIdempKey = 'pay_paid_' . $isoChargeId;
+$isoBody = (string) json_encode(array(
+	'event_type' => 'PAYMENT_PAID',
+	'idempotency_key' => $isoIdempKey,
+	'charge_id' => $isoChargeId,
+	'external_order_code' => $isoOrderCode,
+	'correlation_id' => 'corr-e2e-iso-paidat',
+	'amount_idr' => (int) $isoHold['order']['total_amount_idr'],
+	'channel' => 'QRIS',
+	'paid_at' => '2026-12-25T15:10:05+07:00',
+), JSON_UNESCAPED_SLASHES);
+$isoSig = HmacSigner::signRequest('POST', '/api/webhooks/syncpay', $isoBody, $webhookSecret);
+$isoResp = $webhookReceiver->handleSyncPayWebhook($isoBody, array(
+	'X-Service-Timestamp' => (string) $isoSig['timestamp'],
+	'X-Service-Signature' => $isoSig['signature'],
+	'X-Idempotency-Key' => $isoIdempKey,
+	'X-Correlation-ID' => 'corr-e2e-iso-paidat',
+));
+ts_assert_eq(200, (int) $isoResp['http_status'], 'ISO 8601 paid_at webhook succeeds with 200 under STRICT_ALL_TABLES');
+$isoOrder = $coreModel->getOrderByCode($isoOrderCode);
+ts_assert_eq('PAID', $isoOrder['status'] ?? '', 'ISO 8601 paid_at order transitions to PAID');
+ts_assert_eq('2026-12-25 15:10:05', $isoOrder['paid_at'] ?? '', 'ISO 8601 paid_at normalizes to MySQL DATETIME 2026-12-25 15:10:05');
+
+// Reconcile hook also normalizes ISO 8601 paid_at
+$isoRecHold = $holdModule->createHoldOrder(1, 1, 1, array(
+	'name' => 'ISO Reconcile Buyer',
+	'email' => 'isorec@campus.ac.id',
+	'channel' => 'QRIS',
+), 'corr-e2e-iso-rec');
+$isoRecOrder = $coreModel->getOrderByCode((string) $isoRecHold['order']['order_code']);
+$isoRecRes = $webhookReceiver->applyReconciledPaidCharge($isoRecOrder, array(
+	'charge_id' => (string) $isoRecHold['charge']['charge_id'],
+	'paid_at' => '2026-12-25T16:20:30+07:00',
+), 'corr-e2e-iso-rec');
+ts_assert($isoRecRes['ok'] === true && $isoRecRes['http_status'] === 200, 'applyReconciledPaidCharge normalizes ISO 8601 paid_at under STRICT_ALL_TABLES');
+ts_assert_eq('2026-12-25 16:20:30', $coreModel->getOrderByCode((string) $isoRecOrder['order_code'])['paid_at'] ?? '', 'Reconciled ISO 8601 paid_at stores 2026-12-25 16:20:30');
+
+// =====================================================================
 // 10. Real CI3 HTTP smoke test for /api/webhooks/syncpay, /api/internal/*, /gate/api/v1/*, /gate/scanner
 // =====================================================================
 $dbPass = (string) (getenv('TIKETSYNC_TEST_DB_PASS') !== false ? getenv('TIKETSYNC_TEST_DB_PASS') : '');

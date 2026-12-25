@@ -47,7 +47,7 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
    *(Jangan sertakan `tiketsync.local.php` ke dalam arsip `.zip` pengumpulan BOC.)*
 5. Buka aplikasi di browser: `/` (katalog), `/xray` (monitor EAI), `/auth/login` (staf).
 
-> **Catatan `tiketsync_config()` & `tiketsync.local.php`:** Pada kode saat ini (`application/config/tiketsync.php`), `tiketsync_config($key, $default)` mengembalikan `$default` selama `$default !== null`, sementara beberapa pemanggil secret (`Core_internal`, `Gate`, `Syncpay`, `InternalHttpClient`, `InventoryHoldModule`, `LocalSignedHttpKernel`, `SyncPayEngine`, `TicketSignerModule`, `WebhookReceiverModule`) mengirim `''` sebagai `$default`. Karena itu, selama belum di-patch sebelum pengemasan `.zip` BOC (dijadwalkan pada *Final Review Fix Wave*), menjalankan aplikasi tanpa environment variable dan tanpa `application/config/tiketsync.local.php` akan membuat keempat secret bernilai `''` dan **tidak** otomatis jatuh ke `tiketsync_defaults()`. Untuk saat ini, isi `APP_QR_SECRET`, `INTERNAL_EAI_SECRET`, `SYNCPAY_WEBHOOK_SECRET`, `ORDER_ACCESS_SECRET` (serta `DB_PASSWORD` bila MySQL lokal memakai password non-kosong seperti `root` di FlyEnv) lewat `tiketsync.local.php` atau env var. Untuk produksi VPS, selalu gunakan nilai acak unik melalui environment variable pool PHP-FPM.
+> **Catatan Zero-Config BOC & Produksi VPS:** Pada `localhost` (paket `.zip` BOC), aplikasi berjalan *zero-config* langsung menggunakan nilai simulasi bawaan di `application/config/tiketsync.php` (`tiketsync_defaults()`), sehingga tidak memerlukan penyuntingan berkas konfigurasi secara manual. Berkas opsional `application/config/tiketsync.local.php` hanya diperlukan apabila MySQL lokal memakai password non-kosong (misalnya `root` pada FlyEnv) atau ingin menimpa konfigurasi lokal. Pada VPS produksi, selalu timpa seluruh secret dengan nilai acak unik melalui environment variable / pool PHP-FPM (atau `fastcgi_param` Nginx).
 
 ## Deployment VPS Live Expo (`PHP 8.3.6` + `MariaDB 10.11.14` + `Nginx` + `cloudflared`)
 
@@ -70,7 +70,7 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
    php -r "require 'application/libraries/tiketsync/PureSvgQr.php'; echo PureSvgQr::render('https://DOMAIN-VPS-ANDA/', 520, 4);"
    ```
 
-Rute internal yang diblokir (`403`) sepenuhnya pada server publik `:80` (dengan `set_real_ip_from` + `CF-Connecting-IP` dan `deny all;`, plus penolakan `404` untuk `/index.php/*`) dan hanya dapat diakses lewat server loopback lokal `127.0.0.1:8088`: `/api/internal/`, `/syncpay/api/v1/`, `/gate/api/v1/issue`, `/gate/api/v1/orders/`, `/gate/api/v1/summary`, `/gate/api/v1/tickets`, `/gate/api/v1/outbox`, dan `/gate/api/v1/tickets/{id}/void`. Endpoint `/api/webhooks/syncpay` tetap dilindungi HMAC-SHA256, dan `/gate/api/v1/checkin` dilindungi sesi staf `GATE`/`ADMIN` + CSRF.
+Rute internal yang diblokir (`403`) sepenuhnya pada server publik `:80` (dengan `set_real_ip_from` + `CF-Connecting-IP` dan `return 403;`, plus penolakan `404` untuk `/index.php/*` serta blok `403` alias controller raw CI3) dan hanya dapat diakses lewat server loopback lokal `127.0.0.1:8088`: `/api/internal/`, `/syncpay/api/v1/`, `/gate/api/v1/issue`, `/gate/api/v1/orders/`, `/gate/api/v1/summary`, `/gate/api/v1/tickets`, `/gate/api/v1/outbox`, dan `/gate/api/v1/tickets/{id}/void`. Endpoint `/api/webhooks/syncpay` tetap dilindungi HMAC-SHA256, dan `/gate/api/v1/checkin` dilindungi sesi staf `GATE`/`ADMIN` + CSRF.
 
 ## Pengujian & Hasil Verifikasi
 

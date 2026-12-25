@@ -288,6 +288,105 @@ $rootCall = $recordingClient->calls[count($recordingClient->calls) - 1];
 ts_assert_eq('http://127.0.0.1:18081', $rootCall['base_url'], 'Root callback preserves http://127.0.0.1:18081 base_url');
 ts_assert_eq('/api/webhooks/syncpay', $rootCall['path'], 'Root callback keeps canonical path /api/webhooks/syncpay');
 
+// VPS loopback: INTERNAL_BASE_URL intercepts public https://tiket.example.com/api/webhooks/syncpay via 127.0.0.1
+$vpsPortFile = sys_get_temp_dir() . '/tiketsync_sp_vps_port_' . getmypid() . '.txt';
+$vpsReqFile = sys_get_temp_dir() . '/tiketsync_sp_vps_req_' . getmypid() . '.txt';
+$vpsSrvFile = sys_get_temp_dir() . '/tiketsync_sp_vps_srv_' . getmypid() . '.php';
+@unlink($vpsPortFile);
+@unlink($vpsReqFile);
+file_put_contents(
+	$vpsSrvFile,
+	"<?php\n"
+	. "\$srv = @stream_socket_server('tcp://127.0.0.1:0', \$en, \$es);\n"
+	. "if (!\$srv) exit(1);\n"
+	. "\$name = stream_socket_get_name(\$srv, false);\n"
+	. "\$parts = explode(':', \$name);\n"
+	. "file_put_contents(" . var_export($vpsPortFile, true) . ", end(\$parts));\n"
+	. "\$cli = @stream_socket_accept(\$srv, 5);\n"
+	. "if (\$cli) {\n"
+	. "  stream_set_timeout(\$cli, 2);\n"
+	. "  \$raw = ''; \$hdrEnd = false; \$contentLen = 0;\n"
+	. "  while (!feof(\$cli)) {\n"
+	. "    \$chunk = fread(\$cli, 8192);\n"
+	. "    if (\$chunk === '' || \$chunk === false) break;\n"
+	. "    \$raw .= \$chunk;\n"
+	. "    if (\$hdrEnd === false && (\$pos = strpos(\$raw, \"\\r\\n\\r\\n\")) !== false) {\n"
+	. "      \$hdrEnd = \$pos + 4;\n"
+	. "      if (preg_match('/^Content-Length:\\s*(\\d+)/im', substr(\$raw, 0, \$pos), \$m)) { \$contentLen = (int) \$m[1]; }\n"
+	. "    }\n"
+	. "    if (\$hdrEnd !== false && strlen(\$raw) >= \$hdrEnd + \$contentLen) break;\n"
+	. "  }\n"
+	. "  file_put_contents(" . var_export($vpsReqFile, true) . ", \$raw);\n"
+	. "  \$respBody = '{\"status\":\"processed\"}';\n"
+	. "  fwrite(\$cli, \"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: \" . strlen(\$respBody) . \"\\r\\nConnection: close\\r\\n\\r\\n\" . \$respBody);\n"
+	. "  fclose(\$cli);\n"
+	. "}\n"
+	. "fclose(\$srv);\n"
+);
+$vpsProc = proc_open(
+	array(PHP_BINARY, $vpsSrvFile),
+	array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+	$vpsPipes
+);
+$vpsPort = 0;
+$vpsDeadline = microtime(true) + 3.0;
+while (microtime(true) < $vpsDeadline)
+{
+	if (is_file($vpsPortFile))
+	{
+		$vpsPort = (int) trim((string) file_get_contents($vpsPortFile));
+		if ($vpsPort > 0)
+		{
+			break;
+		}
+	}
+	usleep(50000);
+}
+if ($vpsPort > 0)
+{
+	$vpsClient = new InternalHttpClient($telemetry, $kernel, array(
+		'base_url' => 'http://127.0.0.1:' . $vpsPort,
+		'transport' => 'curl',
+		'secret' => $internalSecret,
+		'server' => array(),
+	));
+	$vpsEngine = new SyncPayEngine($syncpayModel, $vpsClient, $webhookSecret, array('hold_ttl_minutes' => 10));
+	$vpsChargeRes = $vpsEngine->createOrGetCharge(array(
+		'external_order_code' => 'ORD-20270120-VPS00001',
+		'amount_idr' => 60000,
+		'channel' => 'QRIS',
+		'callback_url' => 'https://tiket.example.com/api/webhooks/syncpay',
+		'return_url' => 'https://tiket.example.com/order/ORD-20270120-VPS00001',
+		'expires_at' => $expiresFuture,
+	), 'corr-sp-vps');
+	$vpsConfirm = $vpsEngine->confirmCharge((string) $vpsChargeRes['charge']['charge_id'], 'PAID', 'corr-sp-vps');
+	$vpsCaptured = is_file($vpsReqFile) ? (string) file_get_contents($vpsReqFile) : '';
+	ts_assert(
+		$vpsConfirm['ok'] === true
+			&& (int) ($vpsConfirm['webhook']['http_status'] ?? 0) === 200
+			&& ($vpsConfirm['webhook']['transport'] ?? '') === 'curl',
+		'VPS loopback: SyncPayEngine webhook with https://tiket.example.com callback routes via curl to 127.0.0.1:' . $vpsPort . ' (200)'
+	);
+	ts_assert(
+		strpos($vpsCaptured, "POST /api/webhooks/syncpay HTTP/") === 0
+			&& preg_match('/^Host:\s*tiket\.example\.com\b/im', $vpsCaptured) === 1
+			&& preg_match('/^X-Forwarded-Proto:\s*https\b/im', $vpsCaptured) === 1,
+		'VPS loopback: SyncPayEngine webhook preserves /api/webhooks/syncpay, Host: tiket.example.com, and X-Forwarded-Proto: https'
+	);
+}
+else
+{
+	ts_assert(false, 'VPS loopback TCP capture listener failed to bind');
+}
+if (is_resource($vpsProc))
+{
+	foreach ($vpsPipes as $vp) { if (is_resource($vp)) fclose($vp); }
+	proc_close($vpsProc);
+}
+@unlink($vpsPortFile);
+@unlink($vpsReqFile);
+@unlink($vpsSrvFile);
+
 // LocalSignedHttpKernel routes via SyncPayLocalAdapter
 $adapter = new SyncPayLocalAdapter($httpClient);
 $adCreate1 = $adapter->createCharge(array(

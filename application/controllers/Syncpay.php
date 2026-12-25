@@ -41,7 +41,7 @@ class Syncpay extends MY_Controller
 		$this->telemetry = new EaiTelemetryModule($eaiModel);
 		$this->httpClient = new InternalHttpClient($this->telemetry);
 		$this->engine = new SyncPayEngine($this->syncpayModel, $this->httpClient);
-		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET', '');
+		$this->internalSecret = (string) tiketsync_config('INTERNAL_EAI_SECRET');
 
 		SyncPayEngine::registerLocalRoutes($this->httpClient->getLocalKernel(), $this->engine);
 	}

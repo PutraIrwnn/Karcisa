@@ -74,15 +74,15 @@ class InternalHttpClient
 
 		$this->baseUrl = isset($config['base_url'])
 			? (string) $config['base_url']
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_BASE_URL', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_BASE_URL') : '');
 
 		$this->transport = isset($config['transport'])
 			? (string) $config['transport']
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_TRANSPORT', 'auto') : 'auto');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_TRANSPORT') : 'auto');
 
 		$this->secret = isset($config['secret'])
 			? (string) $config['secret']
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_EAI_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_EAI_SECRET') : '');
 
 		$this->connectTimeout = isset($config['connect_timeout']) ? max(1, (int) $config['connect_timeout']) : 1;
 		$this->timeout = isset($config['timeout']) ? max(1, (int) $config['timeout']) : 3;
@@ -255,7 +255,8 @@ class InternalHttpClient
 		}
 
 		$transportMode = isset($opts['transport']) ? (string) $opts['transport'] : $this->transport;
-		$targetBaseUrl = isset($opts['base_url']) ? (string) $opts['base_url'] : $this->resolveTargetBaseUrl($server, $targetService);
+		$explicitBaseUrl = isset($opts['base_url']) ? (string) $opts['base_url'] : null;
+		$targetBaseUrl = $this->resolveEffectiveBaseUrl($targetService, $explicitBaseUrl, $server);
 		$useLocal = self::shouldUseLocalKernel($targetBaseUrl, $server, $transportMode);
 
 		if ($useLocal)
@@ -275,7 +276,7 @@ class InternalHttpClient
 		else
 		{
 			$transport = 'curl';
-			$forwardedHeaders = $this->applyForwardingHeaders($headers, $server, $opts);
+			$forwardedHeaders = $this->applyForwardingHeaders($headers, $server, $opts, $explicitBaseUrl, $targetBaseUrl);
 			$resp = $this->executeCurl($methodUpper, rtrim($targetBaseUrl, '/') . $normalizedPath, $forwardedHeaders, $rawBody, $opts);
 			$status = (int) $resp['status'];
 			$respBody = (string) $resp['body'];
@@ -353,21 +354,55 @@ class InternalHttpClient
 		);
 	}
 
-	private function resolveTargetBaseUrl(array $server, string $targetService = ''): string
+	/**
+	 * Resolve effective base URL honoring SERVICE_BASE_URL_<TARGET>, INTERNAL_BASE_URL loopback
+	 * rerouting (preserving subfolder mount prefixes), and explicit callback base URLs.
+	 */
+	public function resolveEffectiveBaseUrl(string $targetService, ?string $explicitBaseUrl = null, array $server = array()): string
 	{
+		$explicit = rtrim(trim((string) $explicitBaseUrl), '/');
+
 		$serviceKey = strtoupper(trim($targetService));
 		if ($serviceKey !== '' && function_exists('tiketsync_config'))
 		{
-			$serviceUrl = trim((string) tiketsync_config('SERVICE_BASE_URL_' . $serviceKey, ''));
+			$serviceUrl = rtrim(trim((string) tiketsync_config('SERVICE_BASE_URL_' . $serviceKey, '')), '/');
 			if ($serviceUrl !== '')
 			{
-				return rtrim($serviceUrl, '/');
+				return $serviceUrl;
 			}
 		}
 
-		if (trim($this->baseUrl) !== '')
+		$internalBase = rtrim(trim($this->baseUrl), '/');
+		if ($internalBase !== '')
 		{
-			return rtrim(trim($this->baseUrl), '/');
+			if ($explicit === '')
+			{
+				return $internalBase;
+			}
+
+			if ($this->shouldRerouteExplicitToInternal($explicit, $server))
+			{
+				$explicitParts = parse_url($explicit);
+				$mountPath = (is_array($explicitParts) && isset($explicitParts['path']))
+					? rtrim((string) $explicitParts['path'], '/')
+					: '';
+				if ($mountPath !== '' && $mountPath !== '/')
+				{
+					$basePath = rtrim((string) (parse_url($internalBase, PHP_URL_PATH) ?? ''), '/');
+					if ($basePath !== $mountPath)
+					{
+						return $internalBase . $mountPath;
+					}
+				}
+				return $internalBase;
+			}
+
+			return $explicit;
+		}
+
+		if ($explicit !== '')
+		{
+			return $explicit;
 		}
 
 		if ( ! empty($server['HTTP_HOST']) && function_exists('detect_base_url'))
@@ -378,14 +413,68 @@ class InternalHttpClient
 		return '';
 	}
 
-	private function applyForwardingHeaders(array $headers, array $server, array $opts): array
+	private function shouldRerouteExplicitToInternal(string $explicit, array $server): bool
 	{
+		$parts = parse_url($explicit);
+		if ( ! is_array($parts) || empty($parts['host']))
+		{
+			return true;
+		}
+
+		if ( ! isset($parts['port']))
+		{
+			return true;
+		}
+
+		$serverHost = '';
+		if ( ! empty($server['HTTP_HOST']))
+		{
+			$serverHost = (string) $server['HTTP_HOST'];
+		}
+		elseif ( ! empty($server['SERVER_NAME']))
+		{
+			$serverHost = (string) $server['SERVER_NAME'];
+			if (isset($server['SERVER_PORT']) && (int) $server['SERVER_PORT'] > 0)
+			{
+				$serverHost .= ':' . (int) $server['SERVER_PORT'];
+			}
+		}
+
+		if ($serverHost === '')
+		{
+			return true;
+		}
+
+		$defaultHttps = function_exists('is_https_request') ? is_https_request($server) : false;
+		return self::normalizeHostPort($explicit, false) === self::normalizeHostPort($serverHost, $defaultHttps);
+	}
+
+	private function applyForwardingHeaders(
+		array $headers,
+		array $server,
+		array $opts,
+		?string $explicitBaseUrl = null,
+		string $targetBaseUrl = ''
+	): array
+	{
+		$explicit = rtrim(trim((string) $explicitBaseUrl), '/');
+		$reroutedFromExplicit = ($explicit !== '' && $targetBaseUrl !== '' && rtrim($targetBaseUrl, '/') !== $explicit);
+		$explicitParts = $reroutedFromExplicit ? parse_url($explicit) : false;
+
 		$forwardedHost = isset($opts['forwarded_host'])
 			? trim((string) $opts['forwarded_host'])
 			: (isset($this->config['forwarded_host']) ? trim((string) $this->config['forwarded_host']) : '');
 
 		$isHttps = function_exists('is_https_request') ? is_https_request($server) : false;
 
+		if ($forwardedHost === '' && is_array($explicitParts) && ! empty($explicitParts['host']))
+		{
+			$forwardedHost = (string) $explicitParts['host'];
+			if (isset($explicitParts['port']))
+			{
+				$forwardedHost .= ':' . (int) $explicitParts['port'];
+			}
+		}
 		if ($forwardedHost === '' && $isHttps && ! empty($server['HTTP_HOST']))
 		{
 			$forwardedHost = trim((string) $server['HTTP_HOST']);
@@ -399,6 +488,10 @@ class InternalHttpClient
 			? strtolower(trim((string) $opts['forwarded_proto']))
 			: (isset($this->config['forwarded_proto']) ? strtolower(trim((string) $this->config['forwarded_proto'])) : '');
 
+		if ($forwardedProto === '' && is_array($explicitParts) && isset($explicitParts['scheme']) && strtolower((string) $explicitParts['scheme']) === 'https')
+		{
+			$forwardedProto = 'https';
+		}
 		if ($forwardedProto === '' && $isHttps)
 		{
 			$forwardedProto = 'https';

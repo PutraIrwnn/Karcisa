@@ -73,12 +73,12 @@ class InventoryHoldModule
 
 		$ttl = ($holdTtlMinutes !== null)
 			? $holdTtlMinutes
-			: (int) (function_exists('tiketsync_config') ? tiketsync_config('HOLD_TTL_MINUTES', '10') : 10);
+			: (int) (function_exists('tiketsync_config') ? tiketsync_config('HOLD_TTL_MINUTES') : 10);
 		$this->holdTtlMinutes = max(1, $ttl);
 
 		$this->orderAccessSecret = ($orderAccessSecret !== null)
 			? $orderAccessSecret
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('ORDER_ACCESS_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('ORDER_ACCESS_SECRET') : '');
 
 		if (isset($options['base_url']) && trim((string) $options['base_url']) !== '')
 		{

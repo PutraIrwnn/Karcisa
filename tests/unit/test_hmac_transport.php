@@ -406,5 +406,155 @@ ts_assert(
 	'inferHmacStatus honors explicit X-Hmac-Status header'
 );
 
+// 14. Loopback rerouting: INTERNAL_BASE_URL intercepts public callback_url while empty INTERNAL_BASE_URL preserves subfolder
+$loopbackClient = new InternalHttpClient($telemetry, $kernel, array(
+	'base_url' => 'http://127.0.0.1:8088',
+	'transport' => 'curl',
+	'secret' => $secret,
+));
+ts_assert_eq(
+	'http://127.0.0.1:8088',
+	$loopbackClient->resolveEffectiveBaseUrl('CORE', 'https://tiket.example.com', array('HTTP_HOST' => 'tiket.example.com', 'HTTP_X_FORWARDED_PROTO' => 'https')),
+	'resolveEffectiveBaseUrl reroutes public HTTPS callback base through INTERNAL_BASE_URL=http://127.0.0.1:8088'
+);
+ts_assert_eq(
+	'http://127.0.0.1:8088/TiketSync',
+	$loopbackClient->resolveEffectiveBaseUrl('CORE', 'https://tiket.example.com/TiketSync', array()),
+	'resolveEffectiveBaseUrl preserves subfolder mount prefix when rerouting through INTERNAL_BASE_URL'
+);
+
+$noBaseClient = new InternalHttpClient($telemetry, $kernel, array(
+	'base_url' => '',
+	'transport' => 'curl',
+	'secret' => $secret,
+));
+ts_assert_eq(
+	'http://localhost/TiketSync',
+	$noBaseClient->resolveEffectiveBaseUrl('CORE', 'http://localhost/TiketSync', array()),
+	'resolveEffectiveBaseUrl preserves http://localhost/TiketSync verbatim when INTERNAL_BASE_URL is empty'
+);
+
+$prevSvcCore = getenv('SERVICE_BASE_URL_CORE');
+putenv('SERVICE_BASE_URL_CORE=http://127.0.0.1:18081');
+ts_assert_eq(
+	'http://127.0.0.1:18081',
+	$loopbackClient->resolveEffectiveBaseUrl('CORE', 'https://tiket.example.com', array()),
+	'resolveEffectiveBaseUrl gives SERVICE_BASE_URL_CORE highest precedence for 3-port stress test'
+);
+if ($prevSvcCore === false)
+{
+	putenv('SERVICE_BASE_URL_CORE');
+}
+else
+{
+	putenv('SERVICE_BASE_URL_CORE=' . $prevSvcCore);
+}
+
+// Real TCP loopback capture test: public HTTPS callback_url hits 127.0.0.1 port with Host + X-Forwarded-Proto: https
+$capPortFile = sys_get_temp_dir() . '/tiketsync_wh_cap_port_' . getmypid() . '.txt';
+$capReqFile = sys_get_temp_dir() . '/tiketsync_wh_cap_req_' . getmypid() . '.txt';
+$capSrvFile = sys_get_temp_dir() . '/tiketsync_wh_cap_srv_' . getmypid() . '.php';
+@unlink($capPortFile);
+@unlink($capReqFile);
+file_put_contents(
+	$capSrvFile,
+	"<?php\n"
+	. "\$srv = @stream_socket_server('tcp://127.0.0.1:0', \$en, \$es);\n"
+	. "if (!\$srv) exit(1);\n"
+	. "\$name = stream_socket_get_name(\$srv, false);\n"
+	. "\$parts = explode(':', \$name);\n"
+	. "file_put_contents(" . var_export($capPortFile, true) . ", end(\$parts));\n"
+	. "\$cli = @stream_socket_accept(\$srv, 5);\n"
+	. "if (\$cli) {\n"
+	. "  stream_set_timeout(\$cli, 2);\n"
+	. "  \$raw = ''; \$hdrEnd = false; \$contentLen = 0;\n"
+	. "  while (!feof(\$cli)) {\n"
+	. "    \$chunk = fread(\$cli, 8192);\n"
+	. "    if (\$chunk === '' || \$chunk === false) break;\n"
+	. "    \$raw .= \$chunk;\n"
+	. "    if (\$hdrEnd === false && (\$pos = strpos(\$raw, \"\\r\\n\\r\\n\")) !== false) {\n"
+	. "      \$hdrEnd = \$pos + 4;\n"
+	. "      if (preg_match('/^Content-Length:\\s*(\\d+)/im', substr(\$raw, 0, \$pos), \$m)) { \$contentLen = (int) \$m[1]; }\n"
+	. "    }\n"
+	. "    if (\$hdrEnd !== false && strlen(\$raw) >= \$hdrEnd + \$contentLen) break;\n"
+	. "  }\n"
+	. "  file_put_contents(" . var_export($capReqFile, true) . ", \$raw);\n"
+	. "  \$respBody = '{\"status\":\"processed\"}';\n"
+	. "  fwrite(\$cli, \"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: \" . strlen(\$respBody) . \"\\r\\nConnection: close\\r\\n\\r\\n\" . \$respBody);\n"
+	. "  fclose(\$cli);\n"
+	. "}\n"
+	. "fclose(\$srv);\n"
+);
+$capProc = proc_open(
+	array(PHP_BINARY, $capSrvFile),
+	array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+	$capPipes
+);
+$capPort = 0;
+$capDeadline = microtime(true) + 3.0;
+while (microtime(true) < $capDeadline)
+{
+	if (is_file($capPortFile))
+	{
+		$capPort = (int) trim((string) file_get_contents($capPortFile));
+		if ($capPort > 0)
+		{
+			break;
+		}
+	}
+	usleep(50000);
+}
+if ($capPort > 0)
+{
+	$capClient = new InternalHttpClient($telemetry, $kernel, array(
+		'base_url' => 'http://127.0.0.1:' . $capPort,
+		'transport' => 'curl',
+		'secret' => $webhookSecret,
+		'server' => array(
+			'HTTP_HOST' => 'tiket.example.com',
+			'HTTP_X_FORWARDED_PROTO' => 'https',
+		),
+	));
+	$capResp = $capClient->request(
+		'SYNCPAY',
+		'CORE',
+		'POST',
+		'/api/webhooks/syncpay',
+		array('event_type' => 'PAYMENT_PAID', 'charge_id' => 'loopbacktest'),
+		array(
+			'base_url' => 'https://tiket.example.com',
+			'protocol' => 'WEBHOOK',
+			'correlation_id' => 'corr-loopback-cap-01',
+			'idempotency_key' => 'pay_paid_loopbacktest',
+		)
+	);
+	$capturedRaw = is_file($capReqFile) ? (string) file_get_contents($capReqFile) : '';
+	ts_assert(
+		$capResp['status'] === 200 && $capResp['transport'] === 'curl',
+		'TCP loopback capture: curl request targeting https://tiket.example.com reroutes to 127.0.0.1:' . $capPort . ' and receives 200'
+	);
+	ts_assert(
+		strpos($capturedRaw, "POST /api/webhooks/syncpay HTTP/") === 0,
+		'TCP loopback capture: request hits canonical /api/webhooks/syncpay path'
+	);
+	ts_assert(
+		preg_match('/^Host:\s*tiket\.example\.com\b/im', $capturedRaw) === 1
+			&& preg_match('/^X-Forwarded-Proto:\s*https\b/im', $capturedRaw) === 1,
+		'TCP loopback capture: preserves Host: tiket.example.com and X-Forwarded-Proto: https headers'
+	);
+}
+else
+{
+	ts_assert(false, 'TCP loopback capture listener failed to bind');
+}
+if (is_resource($capProc))
+{
+	foreach ($capPipes as $cp) { if (is_resource($cp)) fclose($cp); }
+	proc_close($capProc);
+}
+@unlink($capPortFile);
+@unlink($capReqFile);
+@unlink($capSrvFile);
+
 $db->close();
 ts_test_summary();

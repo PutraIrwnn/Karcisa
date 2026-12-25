@@ -52,10 +52,10 @@ class LocalSignedHttpKernel
 		$this->telemetry = $telemetry;
 		$this->internalSecret = isset($config['secret'])
 			? (string) $config['secret']
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_EAI_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('INTERNAL_EAI_SECRET') : '');
 		$this->webhookSecret = isset($config['webhook_secret'])
 			? (string) $config['webhook_secret']
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET') : '');
 		$this->maxSkewSec = isset($config['max_skew_sec']) ? max(1, (int) $config['max_skew_sec']) : 300;
 	}
 

@@ -75,11 +75,11 @@ class SyncPayEngine
 		$this->httpClient = $httpClient;
 		$this->webhookSecret = ($webhookSecret !== null)
 			? $webhookSecret
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('SYNCPAY_WEBHOOK_SECRET') : '');
 
 		$ttlRaw = isset($config['hold_ttl_minutes'])
 			? (int) $config['hold_ttl_minutes']
-			: (int) (function_exists('tiketsync_config') ? tiketsync_config('HOLD_TTL_MINUTES', 10) : 10);
+			: (int) (function_exists('tiketsync_config') ? tiketsync_config('HOLD_TTL_MINUTES') : 10);
 		$this->holdTtlMinutes = max(1, min(120, $ttlRaw));
 	}
 

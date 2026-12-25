@@ -51,10 +51,10 @@ class TicketSignerModule
 		$this->model = $model;
 		$this->qrSecret = ($qrSecret !== null)
 			? $qrSecret
-			: (string) (function_exists('tiketsync_config') ? tiketsync_config('APP_QR_SECRET', '') : '');
+			: (string) (function_exists('tiketsync_config') ? tiketsync_config('APP_QR_SECRET') : '');
 
-		$smtpHost = (string) (function_exists('tiketsync_config') ? tiketsync_config('SMTP_HOST', '') : '');
-		$waUrl = (string) (function_exists('tiketsync_config') ? tiketsync_config('WA_WEBHOOK_URL', '') : '');
+		$smtpHost = (string) (function_exists('tiketsync_config') ? tiketsync_config('SMTP_HOST') : '');
+		$waUrl = (string) (function_exists('tiketsync_config') ? tiketsync_config('WA_WEBHOOK_URL') : '');
 
 		$this->smtpEnabled = array_key_exists('smtp_enabled', $config)
 			? (bool) $config['smtp_enabled']

@@ -163,9 +163,9 @@ class Admin extends MY_Controller
 				$this->respondCrudError(422, 'Nama kategori awal harus antara 2 sampai 80 karakter.', 'admin/events');
 				return;
 			}
-			if ($tierPrice < 0 || $tierQuota < 1)
+			if ($tierPrice <= 0 || $tierQuota < 1)
 			{
-				$this->respondCrudError(422, 'Harga kategori awal tidak boleh negatif dan kuota minimal 1.', 'admin/events');
+				$this->respondCrudError(422, 'Harga kategori awal minimal Rp 1 dan kuota minimal 1.', 'admin/events');
 				return;
 			}
 		}
@@ -289,9 +289,9 @@ class Admin extends MY_Controller
 			$this->respondCrudError(422, 'Nama kategori wajib antara 2 sampai 80 karakter.', 'admin/events');
 			return;
 		}
-		if ($priceIdr < 0)
+		if ($priceIdr <= 0)
 		{
-			$this->respondCrudError(422, 'Harga tiket tidak boleh negatif.', 'admin/events');
+			$this->respondCrudError(422, 'Harga tiket harus lebih dari Rp 0 (minimal Rp 1).', 'admin/events');
 			return;
 		}
 		if ($totalQuota < 1)

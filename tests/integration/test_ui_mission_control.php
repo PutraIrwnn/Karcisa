@@ -471,9 +471,38 @@ if ($serverUp)
 	$eventsPage = t7_http('GET', $baseUrl . '/admin/events', array(), '', $adminJar);
 	ts_assert_eq(200, $eventsPage['status'], 'ADMIN can access GET /admin/events');
 	t7_assert_mission_control_clean($eventsPage['body'], 'Admin Events', $baseUrl);
+	ts_assert(
+		preg_match('/name="price_idr"[^>]*min="1"[^>]*step="1"/', $eventsPage['body']) === 1
+			&& preg_match('/name="tier_price_idr"[^>]*min="1"[^>]*step="1"/', $eventsPage['body']) === 1,
+		'Admin Events inputs enforce min="1" and step="1" on price_idr and tier_price_idr'
+	);
 	$adminCsrf = t7_extract_csrf($eventsPage['body']);
 
 	$newSlug = 'expo-malam-it-2027';
+	$createEvZeroTier = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $adminCsrf,
+			'title' => 'Expo Gratis Ditolak',
+			'slug' => 'expo-gratis-ditolak',
+			'venue' => 'Hall Z',
+			'event_date' => '2027-01-29T19:00',
+			'description' => 'Harus ditolak karena harga kategori 0 IDR.',
+			'banner_theme' => 'cobalt',
+			'status' => 'PUBLISHED',
+			'tier_name' => 'Gratis',
+			'tier_price_idr' => 0,
+			'tier_total_quota' => 20,
+		)),
+		$adminJar
+	);
+	ts_assert_eq(422, $createEvZeroTier['status'], 'Admin rejects creating Event with 0 IDR initial tier (422)');
+	ts_assert(($createEvZeroTier['json']['ok'] ?? true) === false, 'Zero-price initial tier returns ok=false');
+	$zeroEvRow = $mysqli->query("SELECT id FROM core_events WHERE slug = 'expo-gratis-ditolak'")->fetch_assoc();
+	ts_assert($zeroEvRow === null, 'Rejected zero-price initial tier does not create event');
+
 	$createEv = t7_http(
 		'POST',
 		$baseUrl . '/admin/events/create',
@@ -493,6 +522,40 @@ if ($serverUp)
 	ts_assert_eq(201, $createEv['status'], 'Admin creates new Event (201 JSON)');
 	$newEventId = (int) ($createEv['json']['event']['id'] ?? 0);
 	ts_assert($newEventId > 0, 'New event ID returned');
+
+	$createZeroTier = t7_http(
+		'POST',
+		$baseUrl . '/admin/tiers/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $adminCsrf,
+			'event_id' => $newEventId,
+			'name' => 'Gratis Ditolak',
+			'price_idr' => 0,
+			'total_quota' => 25,
+			'sort_order' => 1,
+		)),
+		$adminJar
+	);
+	ts_assert_eq(422, $createZeroTier['status'], 'Admin rejects creating 0 IDR Tier (422)');
+	ts_assert(($createZeroTier['json']['ok'] ?? true) === false, 'Zero-price Tier returns ok=false');
+
+	$createOddPriceTier = t7_http(
+		'POST',
+		$baseUrl . '/admin/tiers/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $adminCsrf,
+			'event_id' => $newEventId,
+			'name' => 'Early Bird 15500',
+			'price_idr' => 15500,
+			'total_quota' => 20,
+			'sort_order' => 2,
+		)),
+		$adminJar
+	);
+	ts_assert_eq(201, $createOddPriceTier['status'], 'Admin accepts non-thousand positive Tier price 15500 IDR (201 JSON)');
+	ts_assert_eq(15500, (int) ($createOddPriceTier['json']['tier']['price_idr'] ?? 0), 'Created 15500 IDR tier stores exact price_idr=15500');
 
 	$createTier = t7_http(
 		'POST',
