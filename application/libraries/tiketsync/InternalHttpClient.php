@@ -255,7 +255,7 @@ class InternalHttpClient
 		}
 
 		$transportMode = isset($opts['transport']) ? (string) $opts['transport'] : $this->transport;
-		$targetBaseUrl = isset($opts['base_url']) ? (string) $opts['base_url'] : $this->resolveTargetBaseUrl($server);
+		$targetBaseUrl = isset($opts['base_url']) ? (string) $opts['base_url'] : $this->resolveTargetBaseUrl($server, $targetService);
 		$useLocal = self::shouldUseLocalKernel($targetBaseUrl, $server, $transportMode);
 
 		if ($useLocal)
@@ -353,8 +353,18 @@ class InternalHttpClient
 		);
 	}
 
-	private function resolveTargetBaseUrl(array $server): string
+	private function resolveTargetBaseUrl(array $server, string $targetService = ''): string
 	{
+		$serviceKey = strtoupper(trim($targetService));
+		if ($serviceKey !== '' && function_exists('tiketsync_config'))
+		{
+			$serviceUrl = trim((string) tiketsync_config('SERVICE_BASE_URL_' . $serviceKey, ''));
+			if ($serviceUrl !== '')
+			{
+				return rtrim($serviceUrl, '/');
+			}
+		}
+
 		if (trim($this->baseUrl) !== '')
 		{
 			return rtrim(trim($this->baseUrl), '/');

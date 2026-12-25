@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TiketSync X-Banner 60x160 cm</title>
+<style>
+  :root {
+    --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --bg-dark: #0B0F19;
+    --panel-dark: #111827;
+    --node-dark: #1A2233;
+    --border-dark: #1F2937;
+    --text-light: #F8FAFC;
+    --muted-light: #94A3B8;
+    --bg-paper: #F8F7F4;
+    --surface: #FFFFFF;
+    --border-paper: #E4E2DC;
+    --ink: #111318;
+    --ink-muted: #525866;
+    --cobalt: #2563EB;
+    --cyan: #06B6D4;
+    --amber: #F59E0B;
+    --violet: #8B5CF6;
+    --emerald: #10B981;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  @page {
+    size: 600mm 1600mm;
+    margin: 0;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #1E2430;
+    color: var(--text-light);
+    font-family: var(--font-sans);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .preview-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #0F172A;
+    border-bottom: 1px solid #1F2937;
+    font-size: 14px;
+  }
+
+  .preview-meta {
+    color: #CBD5E1;
+  }
+
+  .preview-meta strong {
+    color: #F8FAFC;
+  }
+
+  .preview-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .print-btn {
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #06B6D4;
+    border-radius: 8px;
+    background: #06B6D4;
+    color: #0B0F19;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .print-btn:hover {
+    background: #22D3EE;
+  }
+
+  .print-btn:focus-visible {
+    outline: 3px solid #F8FAFC;
+    outline-offset: 2px;
+  }
+
+  .stage {
+    display: flex;
+    justify-content: center;
+    padding: 20px 12px 36px;
+    width: 100%;
+  }
+
+  /* 600mm x 1600mm exact 3:8 portrait ratio */
+  .banner {
+    width: min(100%, 600px);
+    aspect-ratio: 600 / 1600;
+    background: var(--bg-dark);
+    color: var(--text-light);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    position: relative;
+    border: 1px solid #334155;
+    container-type: inline-size;
+  }
+
+  /* Safe zone: central 80% horizontal margin + grommet clearance top/bottom */
+  .band {
+    width: 100%;
+    padding-left: 8%;
+    padding-right: 8%;
+  }
+
+  /* TOP HEADER */
+  .hero {
+    padding-top: 5.5%;
+    padding-bottom: 4.5%;
+    background:
+      linear-gradient(180deg, #0B0F19 0%, #0F172A 100%);
+    border-bottom: 1cqw solid var(--cyan);
+  }
+
+  .eyebrow-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2cqw;
+    margin-bottom: 3.4cqw;
+    font-family: var(--font-mono);
+    font-size: 2.05cqw;
+    color: #67E8F9;
+    letter-spacing: 0.03em;
+  }
+
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.4cqw;
+    padding: 1.1cqw 2.4cqw;
+    border: 0.25cqw solid rgba(16, 185, 129, 0.55);
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.14);
+    color: #6EE7B7;
+    white-space: nowrap;
+  }
+
+  .live-dot {
+    width: 1.6cqw;
+    height: 1.6cqw;
+    border-radius: 50%;
+    background: var(--emerald);
+    display: inline-block;
+  }
+
+  .brand-lockup {
+    display: flex;
+    align-items: center;
+    gap: 2.8cqw;
+    margin-bottom: 2.6cqw;
+  }
+
+  .brand-mark {
+    width: 10cqw;
+    height: 10cqw;
+    flex-shrink: 0;
+  }
+
+  .brand-name {
+    margin: 0;
+    font-size: 12.2cqw;
+    line-height: 0.96;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--text-light);
+  }
+
+  .official-title {
+    margin: 0 0 2.6cqw;
+    font-size: 3.2cqw;
+    line-height: 1.3;
+    font-weight: 600;
+    color: #E2E8F0;
+  }
+
+  .tagline {
+    margin: 0;
+    padding: 1.9cqw 2.6cqw;
+    border-left: 0.85cqw solid var(--cobalt);
+    background: rgba(37, 99, 235, 0.16);
+    font-size: 3cqw;
+    font-weight: 700;
+    color: #FFFFFF;
+    line-height: 1.28;
+  }
+
+  .team-line {
+    margin: 2.8cqw 0 0;
+    font-family: var(--font-mono);
+    font-size: 2.05cqw;
+    color: var(--muted-light);
+  }
+
+  /* MIDDLE MISSION CONTROL ARCHITECTURE */
+  .arch-section {
+    padding-top: 3.8%;
+    padding-bottom: 3.8%;
+    background: var(--bg-dark);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 2cqw;
+    margin-bottom: 2.2cqw;
+  }
+
+  .section-kicker {
+    margin: 0;
+    font-size: 2.9cqw;
+    font-weight: 700;
+    color: var(--text-light);
+  }
+
+  .section-sub {
+    font-family: var(--font-mono);
+    font-size: 2cqw;
+    color: var(--muted-light);
+  }
+
+  .arch-card {
+    background: var(--panel-dark);
+    border: 0.3cqw solid var(--border-dark);
+    border-radius: 2.4cqw;
+    padding: 2.5cqw;
+  }
+
+  .arch-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .legend-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.4cqw 2.6cqw;
+    margin-top: 2.2cqw;
+    padding-top: 2cqw;
+    border-top: 0.25cqw solid var(--border-dark);
+    font-size: 2.05cqw;
+    color: #CBD5E1;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 1.5cqw;
+  }
+
+  .swatch {
+    width: 2.4cqw;
+    height: 1.1cqw;
+    border-radius: 2px;
+    flex-shrink: 0;
+  }
+
+  /* LOWER-MIDDLE STAGE PASS QR CTA */
+  .cta-section {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-top: 3.8%;
+    padding-bottom: 3.8%;
+    background: var(--bg-paper);
+    color: var(--ink);
+    position: relative;
+  }
+
+  .cta-card {
+    background: var(--surface);
+    border: 0.35cqw solid var(--border-paper);
+    border-radius: 2.8cqw;
+    overflow: hidden;
+  }
+
+  .cta-top {
+    padding: 3.4cqw 4cqw 2.8cqw;
+    text-align: center;
+  }
+
+  .cta-eyebrow {
+    margin: 0 0 1.2cqw;
+    font-family: var(--font-mono);
+    font-size: 2.1cqw;
+    font-weight: 700;
+    color: var(--cobalt);
+    letter-spacing: 0.04em;
+  }
+
+  .cta-heading {
+    margin: 0 0 2.8cqw;
+    font-size: 4.35cqw;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+
+  /* Guaranteed >= 15x15 cm QR container on 600mm print width */
+  .qr-frame {
+    width: 48%;
+    max-width: 240mm;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto 2.2cqw;
+    padding: 2.2cqw;
+    background: #FFFFFF;
+    border: 0.45cqw solid #111318;
+    border-radius: 2cqw;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .qr-frame svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .qr-url {
+    margin: 0;
+    font-family: var(--font-mono);
+    font-size: 2.4cqw;
+    font-weight: 700;
+    color: var(--cobalt);
+    word-break: break-all;
+  }
+
+  .qr-note {
+    margin: 1cqw 0 0;
+    font-size: 1.9cqw;
+    color: var(--ink-muted);
+  }
+
+  /* Signature Stage Pass perforated tear-line */
+  .perforation {
+    position: relative;
+    height: 0;
+    border-top: 0.45cqw dashed #CBD5E1;
+    margin: 0 4cqw;
+  }
+
+  .perforation::before,
+  .perforation::after {
+    content: '';
+    position: absolute;
+    top: -2.4cqw;
+    width: 4.8cqw;
+    height: 4.8cqw;
+    border-radius: 50%;
+    background: var(--bg-paper);
+  }
+
+  .perforation::before {
+    left: -6.4cqw;
+  }
+
+  .perforation::after {
+    right: -6.4cqw;
+  }
+
+  .steps-band {
+    padding: 2.8cqw 3.4cqw 3.2cqw;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2cqw;
+  }
+
+  .step-box {
+    background: #F8F7F4;
+    border: 0.25cqw solid var(--border-paper);
+    border-radius: 1.6cqw;
+    padding: 2cqw 1.6cqw;
+    text-align: center;
+  }
+
+  .step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 5.2cqw;
+    height: 5.2cqw;
+    border-radius: 50%;
+    background: var(--cobalt);
+    color: #FFFFFF;
+    font-family: var(--font-mono);
+    font-size: 2.6cqw;
+    font-weight: 700;
+    margin-bottom: 1.2cqw;
+  }
+
+  .step-title {
+    margin: 0 0 0.7cqw;
+    font-size: 2.3cqw;
+    font-weight: 700;
+    color: var(--ink);
+    line-height: 1.22;
+  }
+
+  .step-desc {
+    margin: 0;
+    font-size: 1.9cqw;
+    color: var(--ink-muted);
+    line-height: 1.28;
+  }
+
+  /* FOOTER PROOF BADGES */
+  .footer-band {
+    padding-top: 3.4%;
+    padding-bottom: 5.2%;
+    background: var(--bg-dark);
+    border-top: 0.8cqw solid var(--cobalt);
+  }
+
+  .badge-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2cqw;
+    margin-bottom: 2.6cqw;
+  }
+
+  .proof-badge {
+    border: 0.25cqw solid #334155;
+    border-radius: 1.6cqw;
+    background: var(--panel-dark);
+    padding: 2cqw 1.5cqw;
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: 2cqw;
+    font-weight: 700;
+    color: #F8FAFC;
+    line-height: 1.28;
+  }
+
+  .proof-badge span {
+    display: block;
+    margin-top: 0.8cqw;
+    font-family: var(--font-sans);
+    font-size: 1.85cqw;
+    font-weight: 400;
+    color: var(--muted-light);
+  }
+
+  .stack-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5cqw 3cqw;
+    font-family: var(--font-mono);
+    font-size: 2.05cqw;
+    color: var(--muted-light);
+  }
+
+  .stack-line strong {
+    color: #E2E8F0;
+  }
+
+  @media print {
+    html, body {
+      width: 600mm;
+      height: 1600mm;
+      background: #0B0F19;
+    }
+
+    .preview-bar {
+      display: none !important;
+    }
+
+    .stage {
+      padding: 0;
+      margin: 0;
+      width: 600mm;
+      height: 1600mm;
+    }
+
+    .banner {
+      width: 600mm;
+      height: 1600mm;
+      max-width: none;
+      border: none;
+      aspect-ratio: auto;
+    }
+
+    /* Guarantee >= 15x15 cm physical QR print size (190mm inner scannable area + padding) */
+    .qr-frame {
+      width: 240mm;
+      height: 240mm;
+      padding: 16mm;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="preview-bar">
+    <div class="preview-meta">
+      <strong>TiketSync X-Banner Master</strong> &middot; Ukuran cetak 60 &times; 160 cm (rasio 3:8, area aman tengah 80%) &middot; Ganti SVG QR dengan URL VPS HTTPS final sebelum cetak.
+    </div>
+    <div class="preview-actions">
+      <button type="button" class="print-btn" onclick="window.print()">Cetak PDF 60x160 cm</button>
+    </div>
+  </div>
+
+  <main class="stage">
+    <article class="banner" id="xbanner" data-demo-url="https://tiket.example.com/" aria-label="X-Banner cetak TiketSync 60 kali 160 sentimeter">
+      <!-- TOP HEADER -->
+      <header class="band hero">
+        <div class="eyebrow-row">
+          <span>INTEGRASI APLIKASI PERUSAHAAN &middot; EXPO 20 JAN 2027</span>
+          <span class="live-pill"><span class="live-dot" aria-hidden="true"></span>EAI LIVE DEMO</span>
+        </div>
+
+        <div class="brand-lockup">
+          <svg class="brand-mark" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="4" y="14" width="56" height="36" rx="8" fill="#111827" stroke="#06B6D4" stroke-width="3.5"/>
+            <path d="M22 14V50" stroke="#06B6D4" stroke-width="2.5" stroke-dasharray="4 4"/>
+            <path d="M32 32l6 6 12-13" stroke="#10B981" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="13" cy="24" r="2.6" fill="#F59E0B"/>
+            <circle cx="13" cy="32" r="2.6" fill="#06B6D4"/>
+            <circle cx="13" cy="40" r="2.6" fill="#8B5CF6"/>
+          </svg>
+          <h1 class="brand-name">TiketSync</h1>
+        </div>
+
+        <p class="official-title">
+          TiketSync: Integrasi Layanan Pemesanan, Pembayaran Simulasi Otomatis, dan Validasi E-Tiket Kode QR Unik pada Event dan Konser
+        </p>
+
+        <p class="tagline">
+          Nol Overselling. Nol Tiket Ganda. Otomatis End-to-End.
+        </p>
+
+        <p class="team-line">
+          Tim Pengembang: [Nama Anggota 1 / NIM] &middot; [Nama Anggota 2 / NIM] &middot; [Nama Anggota 3 / NIM]
+        </p>
+      </header>
+
+      <!-- MIDDLE HERO VISUAL: MISSION CONTROL 3-SERVICE DIAGRAM (mirroring /xray) -->
+      <section class="band arch-section" aria-label="Arsitektur integrasi tiga layanan TiketSync">
+        <div class="section-head">
+          <h2 class="section-kicker">Arsitektur 3 Layanan Terisolasi</h2>
+          <span class="section-sub">Identik dengan monitor /xray</span>
+        </div>
+
+        <div class="arch-card">
+          <svg class="arch-svg" viewBox="0 0 920 260" role="img" aria-label="Diagram Core and Inventory, SyncPay Sandbox, Gate and QR Hub, Notifikasi Outbox, dan Check-in Gate">
+            <rect x="0" y="0" width="920" height="260" rx="14" fill="#111827"/>
+
+            <!-- Connecting paths mirroring /xray -->
+            <path d="M 210 78 L 348 78" stroke="#06B6D4" stroke-width="4" fill="none"/>
+            <polygon points="348,78 336,71 336,85" fill="#06B6D4"/>
+
+            <path d="M 348 118 L 210 118" stroke="#F59E0B" stroke-width="4" stroke-dasharray="8 6" fill="none"/>
+            <polygon points="210,118 222,111 222,125" fill="#F59E0B"/>
+
+            <path d="M 210 162 Q 390 226 570 132" stroke="#06B6D4" stroke-width="4" fill="none"/>
+            <polygon points="570,132 557,131 563,144" fill="#06B6D4"/>
+
+            <path d="M 730 88 L 778 88" stroke="#8B5CF6" stroke-width="4" stroke-dasharray="6 4" fill="none"/>
+            <polygon points="778,88 766,81 766,95" fill="#8B5CF6"/>
+
+            <path d="M 650 156 L 650 202" stroke="#10B981" stroke-width="4" fill="none"/>
+            <polygon points="650,202 643,190 657,190" fill="#10B981"/>
+
+            <!-- Edge labels -->
+            <text x="279" y="64" text-anchor="middle" fill="#67E8F9" font-size="13" font-weight="700" font-family="ui-monospace, Consolas, monospace">REST HMAC</text>
+            <text x="279" y="142" text-anchor="middle" fill="#FCD34D" font-size="13" font-weight="700" font-family="ui-monospace, Consolas, monospace">WEBHOOK</text>
+            <text x="392" y="210" text-anchor="middle" fill="#67E8F9" font-size="13" font-weight="700" font-family="ui-monospace, Consolas, monospace">REST /issue &amp; /void</text>
+            <text x="754" y="72" text-anchor="middle" fill="#C4B5FD" font-size="12" font-weight="700" font-family="ui-monospace, Consolas, monospace">OUTBOX</text>
+            <text x="716" y="185" text-anchor="middle" fill="#6EE7B7" font-size="12" font-weight="700" font-family="ui-monospace, Consolas, monospace">SCAN TS1</text>
+
+            <!-- Service 1: Core -->
+            <g>
+              <rect x="20" y="42" width="190" height="132" rx="12" fill="#1A2233" stroke="#06B6D4" stroke-width="2.5"/>
+              <text x="115" y="78" text-anchor="middle" fill="#F8FAFC" font-size="17" font-weight="700" font-family="system-ui, sans-serif">Core &amp; Inventory</text>
+              <text x="115" y="102" text-anchor="middle" fill="#67E8F9" font-size="13" font-family="ui-monospace, Consolas, monospace">core_*</text>
+              <text x="115" y="130" text-anchor="middle" fill="#CBD5E1" font-size="12.5" font-family="system-ui, sans-serif">Kuota hold FOR UPDATE</text>
+              <text x="115" y="150" text-anchor="middle" fill="#CBD5E1" font-size="12.5" font-family="system-ui, sans-serif">Penerima webhook</text>
+            </g>
+
+            <!-- Service 2: SyncPay -->
+            <g>
+              <rect x="348" y="42" width="182" height="114" rx="12" fill="#1A2233" stroke="#F59E0B" stroke-width="2.5"/>
+              <text x="439" y="78" text-anchor="middle" fill="#F8FAFC" font-size="17" font-weight="700" font-family="system-ui, sans-serif">SyncPay Sandbox</text>
+              <text x="439" y="102" text-anchor="middle" fill="#FCD34D" font-size="13" font-family="ui-monospace, Consolas, monospace">syncpay_*</text>
+              <text x="439" y="130" text-anchor="middle" fill="#CBD5E1" font-size="12.5" font-family="system-ui, sans-serif">QRIS, VA, E-Wallet</text>
+            </g>
+
+            <!-- Service 3: Gate -->
+            <g>
+              <rect x="570" y="42" width="160" height="114" rx="12" fill="#1A2233" stroke="#8B5CF6" stroke-width="2.5"/>
+              <text x="650" y="78" text-anchor="middle" fill="#F8FAFC" font-size="17" font-weight="700" font-family="system-ui, sans-serif">Gate &amp; QR Hub</text>
+              <text x="650" y="102" text-anchor="middle" fill="#C4B5FD" font-size="13" font-family="ui-monospace, Consolas, monospace">gate_*</text>
+              <text x="650" y="130" text-anchor="middle" fill="#CBD5E1" font-size="12.5" font-family="system-ui, sans-serif">Tanda tangan TS1</text>
+            </g>
+
+            <!-- Outbox -->
+            <g>
+              <rect x="778" y="42" width="122" height="90" rx="12" fill="#1A2233" stroke="#8B5CF6" stroke-width="2"/>
+              <text x="839" y="78" text-anchor="middle" fill="#F8FAFC" font-size="15" font-weight="700" font-family="system-ui, sans-serif">Notifikasi</text>
+              <text x="839" y="104" text-anchor="middle" fill="#CBD5E1" font-size="12" font-family="system-ui, sans-serif">Mailbox, SMTP, WA</text>
+            </g>
+
+            <!-- Gate Scanner -->
+            <rect x="572" y="202" width="156" height="38" rx="8" fill="#064E3B" stroke="#10B981" stroke-width="2"/>
+            <text x="650" y="226" text-anchor="middle" fill="#ECFDF5" font-size="13.5" font-weight="700" font-family="system-ui, sans-serif">Check-in Gate</text>
+          </svg>
+
+          <div class="legend-grid">
+            <div class="legend-item"><span class="swatch" style="background:#06B6D4"></span>REST internal HMAC-SHA256</div>
+            <div class="legend-item"><span class="swatch" style="background:#F59E0B"></span>WEBHOOK idempoten pembayaran</div>
+            <div class="legend-item"><span class="swatch" style="background:#8B5CF6"></span>OUTBOX leased retry adapter</div>
+            <div class="legend-item"><span class="swatch" style="background:#10B981"></span>SCAN atomik single-use QR</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- LOWER-MIDDLE INTERACTIVE DEMO CTA (STAGE PASS WITH QR >= 15x15 CM) -->
+      <section class="band cta-section" aria-label="Kode QR uji langsung di stan expo">
+        <div class="cta-card">
+          <div class="cta-top">
+            <p class="cta-eyebrow">COBA LANGSUNG DARI HP ANDA</p>
+            <h2 class="cta-heading">Pindai QR &amp; Uji EAI Real-Time</h2>
+
+            <!--
+              QR Code SVG dihasilkan oleh PureSvgQr::render('https://tiket.example.com/', 520, 4).
+              Sebelum dikirim ke percetakan, ganti SVG ini dengan URL HTTPS VPS final menggunakan:
+              php -r "require 'application/libraries/tiketsync/PureSvgQr.php'; echo PureSvgQr::render('https://DOMAIN-VPS-ANDA/', 520, 4);"
+            -->
+            <div class="qr-frame" role="img" aria-label="Kode QR menuju demo live HTTPS TiketSync">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" width="520" height="520" shape-rendering="crispEdges" role="img" aria-label="Kode QR demo TiketSync"><rect x="0" y="0" width="33" height="33" fill="#FFFFFF"/><g fill="#000000"><rect x="4" y="4" width="7" height="1"/><rect x="12" y="4" width="3" height="1"/><rect x="17" y="4" width="1" height="1"/><rect x="20" y="4" width="1" height="1"/><rect x="22" y="4" width="7" height="1"/><rect x="4" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/><rect x="12" y="5" width="4" height="1"/><rect x="20" y="5" width="1" height="1"/><rect x="22" y="5" width="1" height="1"/><rect x="28" y="5" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="6" y="6" width="3" height="1"/><rect x="10" y="6" width="1" height="1"/><rect x="13" y="6" width="1" height="1"/><rect x="15" y="6" width="4" height="1"/><rect x="20" y="6" width="1" height="1"/><rect x="22" y="6" width="1" height="1"/><rect x="24" y="6" width="3" height="1"/><rect x="28" y="6" width="1" height="1"/><rect x="4" y="7" width="1" height="1"/><rect x="6" y="7" width="3" height="1"/><rect x="10" y="7" width="1" height="1"/><rect x="12" y="7" width="1" height="1"/><rect x="14" y="7" width="2" height="1"/><rect x="17" y="7" width="3" height="1"/><rect x="22" y="7" width="1" height="1"/><rect x="24" y="7" width="3" height="1"/><rect x="28" y="7" width="1" height="1"/><rect x="4" y="8" width="1" height="1"/><rect x="6" y="8" width="3" height="1"/><rect x="10" y="8" width="1" height="1"/><rect x="13" y="8" width="2" height="1"/><rect x="19" y="8" width="2" height="1"/><rect x="22" y="8" width="1" height="1"/><rect x="24" y="8" width="3" height="1"/><rect x="28" y="8" width="1" height="1"/><rect x="4" y="9" width="1" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="17" y="9" width="1" height="1"/><rect x="20" y="9" width="1" height="1"/><rect x="22" y="9" width="1" height="1"/><rect x="28" y="9" width="1" height="1"/><rect x="4" y="10" width="7" height="1"/><rect x="12" y="10" width="1" height="1"/><rect x="14" y="10" width="1" height="1"/><rect x="16" y="10" width="1" height="1"/><rect x="18" y="10" width="1" height="1"/><rect x="20" y="10" width="1" height="1"/><rect x="22" y="10" width="7" height="1"/><rect x="12" y="11" width="1" height="1"/><rect x="18" y="11" width="1" height="1"/><rect x="4" y="12" width="1" height="1"/><rect x="6" y="12" width="2" height="1"/><rect x="9" y="12" width="3" height="1"/><rect x="18" y="12" width="2" height="1"/><rect x="22" y="12" width="1" height="1"/><rect x="25" y="12" width="1" height="1"/><rect x="27" y="12" width="2" height="1"/><rect x="4" y="13" width="1" height="1"/><rect x="6" y="13" width="1" height="1"/><rect x="8" y="13" width="1" height="1"/><rect x="12" y="13" width="1" height="1"/><rect x="15" y="13" width="1" height="1"/><rect x="17" y="13" width="1" height="1"/><rect x="20" y="13" width="1" height="1"/><rect x="23" y="13" width="1" height="1"/><rect x="27" y="13" width="1" height="1"/><rect x="4" y="14" width="1" height="1"/><rect x="8" y="14" width="4" height="1"/><rect x="14" y="14" width="3" height="1"/><rect x="20" y="14" width="3" height="1"/><rect x="24" y="14" width="1" height="1"/><rect x="4" y="15" width="4" height="1"/><rect x="9" y="15" width="1" height="1"/><rect x="11" y="15" width="3" height="1"/><rect x="15" y="15" width="3" height="1"/><rect x="21" y="15" width="1" height="1"/><rect x="25" y="15" width="2" height="1"/><rect x="5" y="16" width="1" height="1"/><rect x="7" y="16" width="2" height="1"/><rect x="10" y="16" width="2" height="1"/><rect x="13" y="16" width="1" height="1"/><rect x="16" y="16" width="4" height="1"/><rect x="21" y="16" width="4" height="1"/><rect x="26" y="16" width="3" height="1"/><rect x="6" y="17" width="1" height="1"/><rect x="11" y="17" width="3" height="1"/><rect x="15" y="17" width="1" height="1"/><rect x="18" y="17" width="7" height="1"/><rect x="28" y="17" width="1" height="1"/><rect x="5" y="18" width="2" height="1"/><rect x="8" y="18" width="4" height="1"/><rect x="16" y="18" width="3" height="1"/><rect x="20" y="18" width="1" height="1"/><rect x="22" y="18" width="1" height="1"/><rect x="24" y="18" width="1" height="1"/><rect x="26" y="18" width="2" height="1"/><rect x="4" y="19" width="1" height="1"/><rect x="7" y="19" width="2" height="1"/><rect x="11" y="19" width="3" height="1"/><rect x="15" y="19" width="1" height="1"/><rect x="18" y="19" width="1" height="1"/><rect x="20" y="19" width="2" height="1"/><rect x="23" y="19" width="2" height="1"/><rect x="28" y="19" width="1" height="1"/><rect x="6" y="20" width="1" height="1"/><rect x="8" y="20" width="1" height="1"/><rect x="10" y="20" width="2" height="1"/><rect x="13" y="20" width="2" height="1"/><rect x="17" y="20" width="12" height="1"/><rect x="12" y="21" width="1" height="1"/><rect x="14" y="21" width="2" height="1"/><rect x="20" y="21" width="1" height="1"/><rect x="24" y="21" width="1" height="1"/><rect x="26" y="21" width="1" height="1"/><rect x="28" y="21" width="1" height="1"/><rect x="4" y="22" width="7" height="1"/><rect x="12" y="22" width="1" height="1"/><rect x="14" y="22" width="1" height="1"/><rect x="17" y="22" width="2" height="1"/><rect x="20" y="22" width="1" height="1"/><rect x="22" y="22" width="1" height="1"/><rect x="24" y="22" width="1" height="1"/><rect x="26" y="22" width="3" height="1"/><rect x="4" y="23" width="1" height="1"/><rect x="10" y="23" width="1" height="1"/><rect x="12" y="23" width="5" height="1"/><rect x="18" y="23" width="1" height="1"/><rect x="20" y="23" width="1" height="1"/><rect x="24" y="23" width="1" height="1"/><rect x="27" y="23" width="2" height="1"/><rect x="4" y="24" width="1" height="1"/><rect x="6" y="24" width="3" height="1"/><rect x="10" y="24" width="1" height="1"/><rect x="14" y="24" width="2" height="1"/><rect x="18" y="24" width="1" height="1"/><rect x="20" y="24" width="6" height="1"/><rect x="28" y="24" width="1" height="1"/><rect x="4" y="25" width="1" height="1"/><rect x="6" y="25" width="3" height="1"/><rect x="10" y="25" width="1" height="1"/><rect x="12" y="25" width="4" height="1"/><rect x="19" y="25" width="1" height="1"/><rect x="21" y="25" width="2" height="1"/><rect x="24" y="25" width="5" height="1"/><rect x="4" y="26" width="1" height="1"/><rect x="6" y="26" width="3" height="1"/><rect x="10" y="26" width="1" height="1"/><rect x="12" y="26" width="1" height="1"/><rect x="15" y="26" width="5" height="1"/><rect x="21" y="26" width="2" height="1"/><rect x="24" y="26" width="1" height="1"/><rect x="26" y="26" width="2" height="1"/><rect x="4" y="27" width="1" height="1"/><rect x="10" y="27" width="1" height="1"/><rect x="13" y="27" width="7" height="1"/><rect x="21" y="27" width="1" height="1"/><rect x="24" y="27" width="1" height="1"/><rect x="26" y="27" width="1" height="1"/><rect x="4" y="28" width="7" height="1"/><rect x="12" y="28" width="1" height="1"/><rect x="14" y="28" width="5" height="1"/><rect x="21" y="28" width="8" height="1"/></g></svg>
+            </div>
+
+            <p class="qr-url" id="banner-url">https://tiket.example.com/</p>
+            <p class="qr-note">Ukuran cetak QR aktual 24 &times; 24 cm (kontainer) / 19 &times; 19 cm (matriks murni, melampaui syarat &ge;15 &times; 15 cm)</p>
+          </div>
+
+          <div class="perforation" aria-hidden="true"></div>
+
+          <div class="steps-band">
+            <div class="step-box">
+              <div class="step-num">1</div>
+              <h3 class="step-title">Pindai QR</h3>
+              <p class="step-desc">Arahkan kamera HP tanpa instal aplikasi atau login.</p>
+            </div>
+            <div class="step-box">
+              <div class="step-num">2</div>
+              <h3 class="step-title">Pesan &amp; bayar simulasi (30 dtk)</h3>
+              <p class="step-desc">Pilih tier, tahan kuota, bayar 1-tap di SyncPay.</p>
+            </div>
+            <div class="step-box">
+              <div class="step-num">3</div>
+              <h3 class="step-title">Check-in di layar stan</h3>
+              <p class="step-desc">Scan e-tiket SVG dan pantau hop di /xray.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- FOOTER PROOF BADGES -->
+      <footer class="band footer-band">
+        <div class="badge-row">
+          <div class="proof-badge">
+            HMAC-SHA256 Webhook
+            <span>Kanonik method+path+body</span>
+          </div>
+          <div class="proof-badge">
+            InnoDB Row Lock
+            <span>SELECT FOR UPDATE + guard</span>
+          </div>
+          <div class="proof-badge">
+            Atomic Single-Use QR
+            <span>affected_rows === 1</span>
+          </div>
+        </div>
+
+        <div class="stack-line">
+          <span><strong>CodeIgniter 3.1.13</strong> &middot; PHP 7.4 / 8.3</span>
+          <span><strong>MySQL / MariaDB InnoDB</strong> &middot; Zero ext-gd</span>
+        </div>
+      </footer>
+    </article>
+  </main>
+</body>
+</html>

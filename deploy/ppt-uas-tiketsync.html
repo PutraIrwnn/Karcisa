@@ -1,0 +1,1264 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TiketSync &mdash; Presentasi UAS Integrasi Aplikasi Perusahaan (11 Slide)</title>
+<style>
+  :root {
+    --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --sp-bg: #F8F7F4;
+    --sp-surface: #FFFFFF;
+    --sp-border: #E4E2DC;
+    --sp-ink: #111318;
+    --sp-muted: #525866;
+    --sp-cobalt: #2563EB;
+    --sp-cobalt-soft: #EFF6FF;
+    --sp-valid: #16A34A;
+    --sp-valid-soft: #DCFCE7;
+    --sp-invalid: #DC2626;
+    --sp-invalid-soft: #FEE2E2;
+    --sp-amber: #D97706;
+    --sp-amber-soft: #FEF3C7;
+
+    --mc-bg: #0B0F19;
+    --mc-surface: #111827;
+    --mc-node: #1A2233;
+    --mc-border: #1F2937;
+    --mc-ink: #F8FAFC;
+    --mc-muted: #94A3B8;
+    --mc-cyan: #06B6D4;
+    --mc-amber: #F59E0B;
+    --mc-violet: #8B5CF6;
+    --mc-emerald: #10B981;
+    --mc-crimson: #EF4444;
+  }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
+  @page {
+    size: 13.333in 7.5in;
+    margin: 0;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #0F172A;
+    color: var(--mc-ink);
+    font-family: var(--font-sans);
+    min-height: 100%;
+    overflow-x: hidden;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Toolbar */
+  .deck-bar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    padding: 10px 16px;
+    background: rgba(11, 15, 25, 0.96);
+    border-bottom: 1px solid #1F2937;
+  }
+
+  .deck-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--mc-ink);
+  }
+
+  .deck-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--mc-cyan);
+    display: inline-block;
+    flex-shrink: 0;
+  }
+
+  .deck-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .nav-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 14px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #1A2233;
+    color: #F8FAFC;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .nav-btn:hover:not(:disabled) {
+    background: #243047;
+    border-color: var(--mc-cyan);
+  }
+
+  .nav-btn:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .nav-btn.primary {
+    background: var(--mc-cyan);
+    border-color: var(--mc-cyan);
+    color: #0B0F19;
+  }
+
+  .nav-btn.primary:hover:not(:disabled) {
+    background: #22D3EE;
+  }
+
+  .nav-btn:focus-visible {
+    outline: 3px solid #F8FAFC;
+    outline-offset: 2px;
+  }
+
+  .slide-counter {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    color: #CBD5E1;
+    padding: 0 6px;
+    min-width: 60px;
+    text-align: center;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 3px;
+    background: #1F2937;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 9.09%;
+    background: var(--mc-cyan);
+    transition: width 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .progress-fill {
+      transition: none;
+    }
+  }
+
+  /* Deck Stage */
+  .deck-stage {
+    padding: 16px 16px 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    width: 100%;
+  }
+
+  .slide {
+    display: none;
+    width: min(100%, 1240px);
+    min-height: 540px;
+    aspect-ratio: 16 / 9;
+    border-radius: 14px;
+    overflow: hidden;
+    position: relative;
+    padding: 36px 48px 32px;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid #334155;
+  }
+
+  .slide.is-active,
+  body.show-all .slide {
+    display: flex;
+  }
+
+  .slide-dark {
+    background: var(--mc-bg);
+    color: var(--mc-ink);
+  }
+
+  .slide-light {
+    background: var(--sp-bg);
+    color: var(--sp-ink);
+    border-color: var(--sp-border);
+  }
+
+  .slide-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    letter-spacing: 0.04em;
+  }
+
+  .slide-dark .slide-top {
+    color: #67E8F9;
+  }
+
+  .slide-light .slide-top {
+    color: var(--sp-cobalt);
+  }
+
+  .slide-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 16px 0;
+    min-width: 0;
+  }
+
+  .slide-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-top: 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+
+  .slide-dark .slide-foot {
+    border-top: 1px solid var(--mc-border);
+    color: var(--mc-muted);
+  }
+
+  .slide-light .slide-foot {
+    border-top: 1px solid var(--sp-border);
+    color: var(--sp-muted);
+  }
+
+  h1.hero-h1 {
+    margin: 0 0 12px;
+    font-size: clamp(2.4rem, 5vw, 4.4rem);
+    line-height: 1.02;
+    letter-spacing: -0.03em;
+    font-weight: 800;
+  }
+
+  h2.slide-h2 {
+    margin: 0 0 8px;
+    font-size: clamp(1.5rem, 2.8vw, 2.3rem);
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    font-weight: 800;
+  }
+
+  .lead {
+    margin: 0 0 20px;
+    font-size: clamp(0.95rem, 1.35vw, 1.15rem);
+    line-height: 1.48;
+    max-width: 72ch;
+  }
+
+  .slide-dark .lead {
+    color: #CBD5E1;
+  }
+
+  .slide-light .lead {
+    color: var(--sp-muted);
+  }
+
+  .grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .card {
+    border-radius: 12px;
+    padding: 18px 20px;
+    min-width: 0;
+  }
+
+  .slide-dark .card {
+    background: var(--mc-surface);
+    border: 1px solid var(--mc-border);
+  }
+
+  .slide-light .card {
+    background: var(--sp-surface);
+    border: 1px solid var(--sp-border);
+  }
+
+  .card-accent-cyan { border-top: 3px solid var(--mc-cyan) !important; }
+  .card-accent-amber { border-top: 3px solid var(--mc-amber) !important; }
+  .card-accent-violet { border-top: 3px solid var(--mc-violet) !important; }
+  .card-accent-emerald { border-top: 3px solid var(--mc-emerald) !important; }
+  .card-accent-cobalt { border-top: 3px solid var(--sp-cobalt) !important; }
+  .card-accent-red { border-top: 3px solid var(--sp-invalid) !important; }
+
+  .card h3 {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .card p, .card li {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.48;
+  }
+
+  .slide-dark .card p, .slide-dark .card li { color: #CBD5E1; }
+  .slide-light .card p, .slide-light .card li { color: var(--sp-muted); }
+
+  .card ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .mono-tag {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+  }
+
+  .tag-cyan { background: rgba(6, 182, 212, 0.16); color: #67E8F9; }
+  .tag-amber { background: rgba(245, 158, 11, 0.16); color: #FCD34D; }
+  .tag-violet { background: rgba(139, 92, 246, 0.18); color: #C4B5FD; }
+  .tag-emerald { background: rgba(16, 185, 129, 0.16); color: #6EE7B7; }
+  .tag-cobalt { background: var(--sp-cobalt-soft); color: #1E40AF; }
+  .tag-red { background: var(--sp-invalid-soft); color: #991B1B; }
+  .tag-green { background: var(--sp-valid-soft); color: #166534; }
+
+  .code-block {
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    padding: 14px 16px;
+    border-radius: 10px;
+    overflow-x: auto;
+    margin: 0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  .slide-dark .code-block {
+    background: #060911;
+    border: 1px solid #1F2937;
+    color: #E2E8F0;
+  }
+
+  .slide-light .code-block {
+    background: #111827;
+    border: 1px solid #1F2937;
+    color: #E2E8F0;
+  }
+
+  .metric-val {
+    font-family: var(--font-mono);
+    font-size: clamp(1.4rem, 2.3vw, 2rem);
+    font-weight: 800;
+    line-height: 1.1;
+    margin-bottom: 4px;
+  }
+
+  .metric-lbl {
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+
+  .slide-light .metric-lbl { color: var(--sp-muted); }
+  .slide-dark .metric-lbl { color: var(--mc-muted); }
+
+  .perf-divider {
+    border-top: 2px dashed #CBD5E1;
+    margin: 14px 0;
+  }
+
+  .slide-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+
+  .slide-table th,
+  .slide-table td {
+    text-align: left;
+    padding: 9px 10px;
+    vertical-align: top;
+  }
+
+  .slide-light .slide-table th {
+    background: #F1EFEA;
+    color: var(--sp-ink);
+    border-bottom: 1px solid var(--sp-border);
+    font-size: 12px;
+  }
+
+  .slide-light .slide-table td {
+    border-bottom: 1px solid var(--sp-border);
+    color: #374151;
+  }
+
+  .slide-dark .slide-table th {
+    background: #1A2233;
+    color: #F8FAFC;
+    border-bottom: 1px solid #334155;
+    font-size: 12px;
+  }
+
+  .slide-dark .slide-table td {
+    border-bottom: 1px solid #1F2937;
+    color: #CBD5E1;
+  }
+
+  .qr-demo-box {
+    background: #FFFFFF;
+    color: #111318;
+    border-radius: 14px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    border: 2px solid #E4E2DC;
+  }
+
+  .qr-demo-box svg {
+    width: 190px;
+    height: 190px;
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .qr-demo-url {
+    margin: 10px 0 0;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-weight: 700;
+    color: #1E40AF;
+    word-break: break-all;
+  }
+
+  .svg-fit {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .flow-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .flow-pill {
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    border: 1px solid #334155;
+    background: #111827;
+    color: #E2E8F0;
+  }
+
+  .slide-light .flow-pill {
+    background: #FFFFFF;
+    border-color: var(--sp-border);
+    color: var(--sp-ink);
+  }
+
+  /* Mobile responsive reflow so scrollWidth <= innerWidth down to 375px */
+  @media (max-width: 900px) {
+    .slide {
+      aspect-ratio: auto;
+      min-height: 0;
+      padding: 24px 20px 20px;
+    }
+
+    .grid-2,
+    .grid-3,
+    .grid-4 {
+      grid-template-columns: 1fr;
+    }
+
+    .deck-bar {
+      padding: 8px 12px;
+    }
+
+    .slide-top,
+    .slide-foot {
+      flex-wrap: wrap;
+      font-size: 11px;
+    }
+
+    .slide-table {
+      display: block;
+      overflow-x: auto;
+    }
+
+    .qr-demo-box svg {
+      width: 160px;
+    }
+  }
+
+  /* Print / Export PDF 16:9 widescreen */
+  @media print {
+    html, body {
+      background: #FFFFFF;
+    }
+
+    .deck-bar,
+    .progress-track {
+      display: none !important;
+    }
+
+    .deck-stage {
+      padding: 0;
+      gap: 0;
+      display: block;
+    }
+
+    .slide {
+      display: flex !important;
+      width: 13.333in;
+      height: 7.5in;
+      min-height: 7.5in;
+      max-width: none;
+      aspect-ratio: auto;
+      border-radius: 0;
+      border: none;
+      page-break-after: always;
+      break-after: page;
+    }
+
+    .slide:last-of-type {
+      page-break-after: auto;
+      break-after: auto;
+    }
+  }
+</style>
+</head>
+<body>
+  <header class="deck-bar">
+    <div class="deck-title">
+      <span class="deck-dot" aria-hidden="true"></span>
+      <span>TiketSync &mdash; Presentasi UAS EAI</span>
+    </div>
+    <nav class="deck-controls" aria-label="Navigasi slide">
+      <button type="button" class="nav-btn" id="btn-prev" aria-label="Slide sebelumnya">Sebelumnya</button>
+      <span class="slide-counter" id="slide-counter" aria-live="polite">1 / 11</span>
+      <button type="button" class="nav-btn primary" id="btn-next" aria-label="Slide berikutnya">Berikutnya</button>
+      <button type="button" class="nav-btn" id="btn-all" aria-pressed="false">Tampil semua</button>
+      <button type="button" class="nav-btn" id="btn-print">Cetak PDF</button>
+    </nav>
+  </header>
+  <div class="progress-track" aria-hidden="true"><div class="progress-fill" id="progress-fill"></div></div>
+
+  <main class="deck-stage" id="deck-stage">
+
+    <!-- SLIDE 1: Title, Team, & Expo Identity -->
+    <section class="slide slide-dark is-active" data-slide="1" aria-label="Slide 1 dari 11: Judul dan identitas">
+      <div class="slide-top">
+        <span>INTEGRASI APLIKASI PERUSAHAAN &middot; UAS &amp; EXPO PRODI</span>
+        <span>20 JANUARI 2027</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2" style="align-items: center;">
+          <div>
+            <span class="mono-tag tag-cyan">CODEIGNITER 3.1.13 &middot; FEDERATED EAI</span>
+            <h1 class="hero-h1">TiketSync</h1>
+            <p class="lead" style="color: #F8FAFC; font-weight: 600;">
+              Integrasi Layanan Pemesanan, Pembayaran Simulasi Otomatis, dan Validasi E-Tiket Kode QR Unik pada Event dan Konser
+            </p>
+            <p class="lead" style="margin-bottom: 16px;">
+              Nol overselling. Nol tiket ganda. Terintegrasi otomatis dari checkout HP hingga check-in gate dan monitor telemetri langsung.
+            </p>
+            <div class="card" style="padding: 14px 16px;">
+              <p style="font-family: var(--font-mono); font-size: 12.5px; color: #CBD5E1;">
+                Kelompok: [Anggota 1 / NIM] &middot; [Anggota 2 / NIM] &middot; [Anggota 3 / NIM]<br>
+                Batas BOC (.zip): 15 Januari 2027 (H-5) &middot; Expo Prodi: 20 Januari 2027
+              </p>
+            </div>
+          </div>
+          <div class="card card-accent-cyan">
+            <h3 style="margin-bottom: 12px;">3 Layanan Terisolasi</h3>
+            <div style="display: flex; flex-direction: column; gap: 10px;">
+              <div style="padding: 12px; border-radius: 8px; background: #1A2233; border-left: 3px solid #06B6D4;">
+                <strong style="font-size: 14px;">1. Core &amp; Inventory (<code>core_*</code>)</strong>
+                <p style="font-size: 13px; margin-top: 2px;">Katalog, hold kuota InnoDB, penerima webhook HMAC</p>
+              </div>
+              <div style="padding: 12px; border-radius: 8px; background: #1A2233; border-left: 3px solid #F59E0B;">
+                <strong style="font-size: 14px;">2. SyncPay Sandbox (<code>syncpay_*</code>)</strong>
+                <p style="font-size: 13px; margin-top: 2px;">Tagihan QRIS/VA/E-Wallet 1-tap &amp; konsol resend/tamper</p>
+              </div>
+              <div style="padding: 12px; border-radius: 8px; background: #1A2233; border-left: 3px solid #8B5CF6;">
+                <strong style="font-size: 14px;">3. Gate &amp; Outbox Hub (<code>gate_*</code>)</strong>
+                <p style="font-size: 13px; margin-top: 2px;">Penandatangan QR SVG TS1, check-in atomik, notifikasi</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>TiketSync &middot; Stage Pass &amp; Mission Control</span>
+        <span>01 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 2: Background & 3 Field Problems -->
+    <section class="slide slide-light" data-slide="2" aria-label="Slide 2 dari 11: Latar belakang dan masalah">
+      <div class="slide-top">
+        <span>KONTEKS MASALAH</span>
+        <span>LATAR BELAKANG</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Tiga masalah nyata pada tiket event manual</h2>
+        <p class="lead">
+          Ketika pencatatan kuota, konfirmasi pembayaran, pengiriman tiket, dan pengecekan pintu masuk berjalan terpisah, kegagalan terjadi tepat saat trafik puncak.
+        </p>
+        <div class="grid-3">
+          <div class="card card-accent-red">
+            <span class="mono-tag tag-red">MASALAH 01</span>
+            <h3>Overselling saat war tiket</h3>
+            <p>
+              Permintaan paralel membaca sisa kuota yang sama sebelum pembaruan tersimpan. Akibatnya jumlah tiket terjual melampaui kapasitas gedung dan menimbulkan konflik di hari acara.
+            </p>
+          </div>
+          <div class="card card-accent-amber">
+            <span class="mono-tag tag-cobalt">MASALAH 02</span>
+            <h3>Konfirmasi bayar manual &amp; lambat</h3>
+            <p>
+              Pembeli harus mengunggah bukti transfer dan menunggu panitia memverifikasi satu per satu. Transaksi duplikat, notifikasi tertahan, dan tautan tiket tidak sinkron rentan terjadi.
+            </p>
+          </div>
+          <div class="card card-accent-cobalt">
+            <span class="mono-tag tag-red">MASALAH 03</span>
+            <h3>Celah tiket ganda di gate</h3>
+            <p>
+              Kode statis atau gambar tangkapan layar mudah dipindai ulang di dua pintu berbeda secara bersamaan tanpa penguncian atomik maupun validasi keaslian kriptografis.
+            </p>
+          </div>
+        </div>
+        <div class="perf-divider"></div>
+        <p style="margin: 0; font-size: 14px; font-weight: 600; color: var(--sp-ink);">
+          Target TiketSync: alur pemesanan sampai e-tiket siap pindai berjalan otomatis dalam 30 hingga 60 detik tanpa intervensi manual panitia.
+        </p>
+      </div>
+      <div class="slide-foot">
+        <span>Sumber: analisis skenario event &amp; konser kampus</span>
+        <span>02 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 3: Why Not Plain CRUD (EAI Isolation) -->
+    <section class="slide slide-light" data-slide="3" aria-label="Slide 3 dari 11: Mengapa bukan CRUD biasa">
+      <div class="slide-top">
+        <span>PRINSIP INTEGRASI</span>
+        <span>BUKAN CRUD MONOLITH</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Mengapa bukan sekadar aplikasi CRUD CI3?</h2>
+        <p class="lead">
+          TiketSync menerapkan batas layanan ketat dalam satu codebase CodeIgniter 3.1.13 agar tetap memenuhi syarat BOC sekaligus merepresentasikan arsitektur EAI yang jujur.
+        </p>
+        <div class="grid-2">
+          <div class="card card-accent-red">
+            <h3>CRUD Monolith Biasa</h3>
+            <ul>
+              <li>Satu tabel atau query <code>JOIN</code> langsung antarmodul tiket, bayar, dan gate.</li>
+              <li>Status berubah langsung lewat update form tanpa verifikasi tanda tangan antarlayanan.</li>
+              <li>Rentan race condition ketika beberapa pembeli atau petugas menekan tombol bersamaan.</li>
+              <li>Tidak ada jejak korelasi pesan maupun mekanisme pemulihan bila panggilan gagal.</li>
+            </ul>
+          </div>
+          <div class="card card-accent-cobalt">
+            <h3>Federated Multi-Service EAI (TiketSync)</h3>
+            <ul>
+              <li>Empat prefiks tabel terisolasi (<code>core_*</code>, <code>syncpay_*</code>, <code>gate_*</code>, <code>eai_*</code>) dengan <strong>nol FOREIGN KEY atau JOIN lintas prefiks</strong>.</li>
+              <li>Komunikasi lintas layanan wajib lewat REST/Webhook bertanda tangan <code>HMAC-SHA256</code>.</li>
+              <li>Referensi lintas layanan memakai ID publik: <code>order_code</code>, <code>charge_id</code>, <code>event_ref</code>, <code>correlation_id</code>.</li>
+              <li>Setiap hop dicatat append-only ke <code>eai_wire_logs</code> dan tampil langsung di monitor <code>/xray</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>ADR 0001: Federated EAI Services on CodeIgniter 3</span>
+        <span>03 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 4: Architecture & Sequence Diagram -->
+    <section class="slide slide-dark" data-slide="4" aria-label="Slide 4 dari 11: Arsitektur dan diagram sequence">
+      <div class="slide-top">
+        <span>ARSITEKTUR &amp; KONTRAK</span>
+        <span>FEDERATED MULTI-SERVICE CI3</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Arsitektur 3 layanan &amp; aliran pesan end-to-end</h2>
+        <div class="card" style="padding: 16px;">
+          <svg class="svg-fit" viewBox="0 0 920 230" role="img" aria-label="Diagram arsitektur Core, SyncPay, Gate, Outbox, dan Check-in Gate">
+            <rect x="0" y="0" width="920" height="230" rx="10" fill="#111827"/>
+            <path d="M 210 72 L 350 72" stroke="#06B6D4" stroke-width="3.5" fill="none"/>
+            <polygon points="350,72 338,66 338,78" fill="#06B6D4"/>
+            <path d="M 350 108 L 210 108" stroke="#F59E0B" stroke-width="3.5" stroke-dasharray="7 5" fill="none"/>
+            <polygon points="210,108 222,102 222,114" fill="#F59E0B"/>
+            <path d="M 210 148 Q 390 206 570 122" stroke="#06B6D4" stroke-width="3.5" fill="none"/>
+            <polygon points="570,122 557,121 562,133" fill="#06B6D4"/>
+            <path d="M 730 78 L 780 78" stroke="#8B5CF6" stroke-width="3.5" stroke-dasharray="6 4" fill="none"/>
+            <polygon points="780,78 768,72 768,84" fill="#8B5CF6"/>
+            <path d="M 650 146 L 650 182" stroke="#10B981" stroke-width="3.5" fill="none"/>
+            <polygon points="650,182 644,171 656,171" fill="#10B981"/>
+
+            <text x="280" y="60" text-anchor="middle" fill="#67E8F9" font-size="11.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">POST /charges (HMAC)</text>
+            <text x="280" y="130" text-anchor="middle" fill="#FCD34D" font-size="11.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">WEBHOOK PAYMENT_PAID</text>
+            <text x="392" y="190" text-anchor="middle" fill="#67E8F9" font-size="11.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">POST /gate/api/v1/issue &amp; /void</text>
+            <text x="755" y="66" text-anchor="middle" fill="#C4B5FD" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">OUTBOX</text>
+            <text x="712" y="170" text-anchor="middle" fill="#6EE7B7" font-size="10.5" font-weight="700" font-family="ui-monospace, Consolas, monospace">SCAN TS1</text>
+
+            <rect x="20" y="42" width="190" height="118" rx="10" fill="#1A2233" stroke="#06B6D4" stroke-width="2"/>
+            <text x="115" y="76" text-anchor="middle" fill="#F8FAFC" font-size="15" font-weight="700" font-family="system-ui, sans-serif">Core &amp; Inventory</text>
+            <text x="115" y="98" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="ui-monospace, Consolas, monospace">core_*</text>
+            <text x="115" y="122" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-family="system-ui, sans-serif">Hold kuota &amp; katalog</text>
+            <text x="115" y="140" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-family="system-ui, sans-serif">Penerima webhook</text>
+
+            <rect x="350" y="42" width="180" height="104" rx="10" fill="#1A2233" stroke="#F59E0B" stroke-width="2"/>
+            <text x="440" y="76" text-anchor="middle" fill="#F8FAFC" font-size="15" font-weight="700" font-family="system-ui, sans-serif">SyncPay Sandbox</text>
+            <text x="440" y="98" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="ui-monospace, Consolas, monospace">syncpay_*</text>
+            <text x="440" y="122" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-family="system-ui, sans-serif">QRIS, VA, E-Wallet</text>
+
+            <rect x="570" y="42" width="160" height="104" rx="10" fill="#1A2233" stroke="#8B5CF6" stroke-width="2"/>
+            <text x="650" y="76" text-anchor="middle" fill="#F8FAFC" font-size="15" font-weight="700" font-family="system-ui, sans-serif">Gate &amp; QR Hub</text>
+            <text x="650" y="98" text-anchor="middle" fill="#94A3B8" font-size="12" font-family="ui-monospace, Consolas, monospace">gate_*</text>
+            <text x="650" y="122" text-anchor="middle" fill="#CBD5E1" font-size="11.5" font-family="system-ui, sans-serif">Tanda tangan TS1</text>
+
+            <rect x="780" y="42" width="120" height="76" rx="10" fill="#1A2233" stroke="#8B5CF6" stroke-width="1.8"/>
+            <text x="840" y="72" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700" font-family="system-ui, sans-serif">Notifikasi</text>
+            <text x="840" y="94" text-anchor="middle" fill="#CBD5E1" font-size="11" font-family="system-ui, sans-serif">Mailbox, SMTP, WA</text>
+
+            <rect x="575" y="182" width="150" height="32" rx="6" fill="#064E3B" stroke="#10B981" stroke-width="1.8"/>
+            <text x="650" y="202" text-anchor="middle" fill="#ECFDF5" font-size="11.5" font-weight="700" font-family="system-ui, sans-serif">Check-in Gate</text>
+          </svg>
+        </div>
+        <div class="flow-pills">
+          <span class="flow-pill">1. POST /checkout (TX1 HELD)</span>
+          <span class="flow-pill">2. SyncPay /charges (idempoten)</span>
+          <span class="flow-pill">3. Konfirmasi 1-tap &rarr; webhook HMAC</span>
+          <span class="flow-pill">4. Gate /issue (N QR TS1 + outbox)</span>
+          <span class="flow-pill">5. Check-in atomik (affected_rows === 1)</span>
+        </div>
+        <p style="margin: 12px 0 0; font-size: 13px; color: #94A3B8;">
+          Dual-transport <code>InternalHttpClient</code>: TCP <code>curl</code> nyata di VPS Linux &amp; uji 3-port (<code>18081/18082/18083</code>), otomatis memakai <code>LocalSignedHttpKernel</code> bertanda tangan yang identik pada PHP single-worker Windows agar tidak self-deadlock.
+        </p>
+      </div>
+      <div class="slide-foot">
+        <span>Diagram identik dengan halaman monitor /xray &amp; X-Banner cetak</span>
+        <span>04 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 5: Overselling Prevention -->
+    <section class="slide slide-light" data-slide="5" aria-label="Slide 5 dari 11: Pencegahan overselling">
+      <div class="slide-top">
+        <span>CORE &amp; INVENTORY</span>
+        <span>ANTI-OVERSELLING</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Pencegahan overselling dengan penguncian InnoDB</h2>
+        <p class="lead">
+          <code>InventoryHoldModule</code> menjamin kuota tidak pernah minus dan tidak pernah deadlock AB-BA melalui urutan lock global serta pemisahan panggilan HTTP keluar transaksi.
+        </p>
+        <div class="grid-2">
+          <div class="card card-accent-cobalt">
+            <h3>4 Invarian Transaksi</h3>
+            <ul>
+              <li><strong>Urutan lock global:</strong> kunci <code>core_ticket_tiers FOR UPDATE</code> lebih dulu, lalu <code>core_orders FOR UPDATE</code>.</li>
+              <li><strong>Reklamasi hold inline:</strong> order <code>HELD</code> lewat tenggat 10 menit langsung dikembalikan sebelum cek sisa kuota.</li>
+              <li><strong>Guarded decrement:</strong> setiap pengurangan memakai <code>WHERE held_quota &gt;= ?</code> agar aman di <code>STRICT_ALL_TABLES</code>.</li>
+              <li><strong>HTTP di luar DB lock:</strong> panggilan ke <code>SyncPay</code> berjalan setelah TX1 commit; bila gagal, TX2 mengkompensasi kuota ke <code>CANCELLED</code>.</li>
+            </ul>
+          </div>
+          <div>
+            <pre class="code-block">TX1 (InnoDB row lock):
+  1. SELECT ... FROM core_ticket_tiers
+     WHERE id = ? FOR UPDATE
+  2. SELECT ... FROM core_orders
+     WHERE tier_id = ? AND status = 'HELD'
+       AND hold_expires_at &lt;= NOW() FOR UPDATE
+  3. Reclaim expired &rarr; UPDATE held_quota
+     WHERE held_quota &gt;= ?
+  4. Cek (total - held - sold) &gt;= qty
+  5. INSERT core_orders (HELD) &amp; COMMIT
+
+Di luar lock:
+  POST /syncpay/api/v1/charges (idempoten)
+
+TX2:
+  Sukses &rarr; simpan payment_charge_id
+  Gagal  &rarr; CANCELLED + kembalikan held_quota</pre>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>ADR 0003: Pessimistic InnoDB Quota Hold with Inline Expiry</span>
+        <span>05 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 6: Payment Security -->
+    <section class="slide slide-dark" data-slide="6" aria-label="Slide 6 dari 11: Keamanan pembayaran SyncPay">
+      <div class="slide-top">
+        <span>SYNCPAY &amp; WEBHOOK</span>
+        <span>HMAC-SHA256 &amp; IDEMPOTENSI</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Keamanan pembayaran &amp; pemulihan webhook</h2>
+        <p class="lead">
+          Tiga secret terpisah (<code>INTERNAL_EAI_SECRET</code>, <code>SYNCPAY_WEBHOOK_SECRET</code>, <code>ORDER_ACCESS_SECRET</code>) membatasi dampak kebocoran dan mengikat setiap tanda tangan ke method serta endpoint.
+        </p>
+        <div class="grid-2">
+          <div class="card card-accent-amber">
+            <span class="mono-tag tag-amber">CANONICAL SIGNING</span>
+            <h3>Kontrak tanda tangan anti-replay</h3>
+            <pre class="code-block" style="margin-top: 8px;">canonical =
+  timestamp + "\n" +
+  UPPER(method) + "\n" +
+  normalizedPathAndQuery + "\n" +
+  sha256(rawBody)
+
+X-Service-Signature =
+  HMAC-SHA256(canonical, SECRET)</pre>
+            <ul>
+              <li>Verifikasi constant-time via <code>hash_equals()</code>.</li>
+              <li>Jendela replay <code>&plusmn;300 detik</code> mencegah replay lama.</li>
+              <li>Tanda tangan <code>GET</code> gagal bila di-replay ke endpoint lain.</li>
+            </ul>
+          </div>
+          <div class="card card-accent-emerald">
+            <span class="mono-tag tag-emerald">RESILIENCE &amp; IDEMPOTENCY</span>
+            <h3>Penanganan duplikat &amp; gagal parsial</h3>
+            <ul>
+              <li><strong>Duplikat webhook:</strong> <code>UNIQUE(idempotency_key)</code> di <code>core_processed_webhooks</code> membalas <code>200 duplicate_ignored</code> tanpa menerbitkan tiket ulang.</li>
+              <li><strong>Resume gagal Gate:</strong> bila <code>Gate /issue</code> mengembalikan <code>503</code>, order berhenti di <code>PAID_PENDING_FULFILLMENT</code> sehingga retry melewati mutasi kuota.</li>
+              <li><strong>Webhook terlambat:</strong> bila stok cukup alokasi ulang; bila habis ditandai <code>PAID_LATE_CONFLICT</code> untuk ditinjau admin.</li>
+              <li><strong>Akses order aman:</strong> cookie <code>HttpOnly; SameSite=Lax</code> atau token <code>?k=</code> HMAC (tanpa menyimpan token mentah di DB).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>SyncPay Console (/syncpay/console) menyediakan resend &amp; tampered HMAC test alami</span>
+        <span>06 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 7: Ticket & Gate Security -->
+    <section class="slide slide-light" data-slide="7" aria-label="Slide 7 dari 11: Keamanan tiket QR dan gate">
+      <div class="slide-top">
+        <span>GATE &amp; QR HUB</span>
+        <span>TS1 SIGNED SVG QR</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Tiket QR kriptografis tanpa ext-gd &amp; check-in atomik</h2>
+        <p class="lead">
+          Setiap tiket dalam satu pesanan memiliki token QR unik (<code>1 Tiket = 1 QR</code>) yang dihitung on-the-fly oleh layanan <code>Gate</code> dan dirender sebagai SVG murni ISO/IEC 18004.
+        </p>
+        <div class="grid-3">
+          <div class="card card-accent-cobalt">
+            <span class="mono-tag tag-cobalt">SIGNING</span>
+            <h3>Format Token TS1</h3>
+            <p style="font-family: var(--font-mono); font-size: 12.5px; color: #1E40AF; margin-bottom: 8px; word-break: break-all;">
+              TS1.&lt;32-hex-id&gt;.&lt;hmac_sha256&gt;
+            </p>
+            <p>
+              <code>APP_QR_SECRET</code> hanya berada di layanan <code>Gate</code>. Token penuh <strong>tidak pernah disimpan plaintext</strong> di <code>gate_tickets</code>, outbox, audit, maupun <code>eai_wire_logs</code>.
+            </p>
+          </div>
+          <div class="card card-accent-cobalt">
+            <span class="mono-tag tag-green">ZERO EXT-GD</span>
+            <h3>Pure-PHP SVG QR</h3>
+            <p>
+              <code>PureSvgQr</code> membentuk matriks QR Error Correction M (versi 1 hingga 10) langsung ke elemen <code>&lt;svg&gt;&lt;rect/&gt;&lt;/svg&gt;</code> di atas kanvas putih murni <code>#FFFFFF</code> dengan quiet zone lebar.
+            </p>
+          </div>
+          <div class="card card-accent-red">
+            <span class="mono-tag tag-red">ATOMIC GATE</span>
+            <h3>Satu kali masuk</h3>
+            <pre class="code-block" style="font-size: 11px; padding: 10px; margin-bottom: 8px;">UPDATE gate_tickets
+SET status='CHECKED_IN',
+    checked_in_at=NOW()
+WHERE ticket_public_id=?
+  AND event_ref=?
+  AND status='ISSUED'</pre>
+            <p>Hanya 1 request dengan <code>affected_rows === 1</code> yang memperoleh <code>VALID</code>; sisanya langsung <code>DUPLICATE</code> (409).</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>ADR 0002: Stateless HMAC SVG QR &amp; Atomic Single-Use Check-In</span>
+        <span>07 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 8: Transactional Outbox & Multi-Channel -->
+    <section class="slide slide-dark" data-slide="8" aria-label="Slide 8 dari 11: Transactional outbox dan multi-channel">
+      <div class="slide-top">
+        <span>DELIVERY &amp; RELIABILITY</span>
+        <span>TRANSACTIONAL OUTBOX</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Transactional outbox &amp; adapter kanal notifikasi</h2>
+        <p class="lead">
+          Antrean metadata notifikasi disimpan atomik bersama penerbitan tiket di <code>gate_outbox_messages</code>, sehingga kegagalan SMTP atau webhook eksternal tidak pernah membatalkan tiket yang sudah lunas.
+        </p>
+        <div class="grid-3">
+          <div class="card card-accent-emerald">
+            <span class="mono-tag tag-emerald">SELALU AKTIF</span>
+            <h3>InAppMailboxAdapter</h3>
+            <p>
+              Tersedia langsung di <code>/admin/mailbox</code> (tanpa butuh internet maupun akun SMTP). SVG QR dirender dinamis dari metadata <code>ticket_public_ids</code> saat dilihat.
+            </p>
+          </div>
+          <div class="card card-accent-cyan">
+            <span class="mono-tag tag-cyan">OPSIONAL VPS</span>
+            <h3>SmtpEmailAdapter</h3>
+            <p>
+              Mengirim e-tiket HTML lewat SMTP VPS (timeout ketat 3 detik) saat variabel <code>SMTP_HOST</code> diisi. Tidak memblokir checkout pembeli.
+            </p>
+          </div>
+          <div class="card card-accent-violet">
+            <span class="mono-tag tag-violet">OPSIONAL INTEGRASI</span>
+            <h3>WhatsAppWebhookAdapter</h3>
+            <p>
+              Mengirim POST JSON generik (<code>to, message, order_code, ticket_url, correlation_id</code>) dengan bearer opsional bila <code>WA_WEBHOOK_URL</code> aktif.
+            </p>
+          </div>
+        </div>
+        <div class="card" style="margin-top: 16px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between;">
+          <div>
+            <strong style="font-size: 14px; color: #F8FAFC;">Atomic Row Leasing &amp; Backoff</strong>
+            <p style="font-size: 13px; margin-top: 4px;">
+              Kolom <code>locked_until</code> + <code>claim_token</code> mencegah pengiriman ganda antar-worker. Jadwal coba ulang: <code>10 dtk &rarr; 30 dtk &rarr; 120 dtk &rarr; FAILED</code> (maks. 3 percobaan), dipicu dari rute Admin atau CLI cron, bukan poller publik.
+            </p>
+          </div>
+          <span class="mono-tag tag-violet" style="margin: 0;">UNIQUE(order_code, channel)</span>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Poller /api/xray/stream &amp; /order/{code}/status murni baca saja</span>
+        <span>08 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 9: UI & Real Measured Concurrency Test Results -->
+    <section class="slide slide-light" data-slide="9" aria-label="Slide 9 dari 11: Antarmuka dan hasil uji konkurensi">
+      <div class="slide-top">
+        <span>HASIL PENGUJIAN AKTUAL</span>
+        <span>STAGE PASS &amp; MISSION CONTROL</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Hasil uji otomatis &amp; stress test 3-port TCP</h2>
+        <p class="lead">
+          Seluruh angka di bawah merupakan hasil eksekusi aktual <code>tests/run_all.php</code> (8 suite) dan <code>tests/concurrency/stress_3port_demo.php</code> (3 server <code>127.0.0.1:18081/18082/18083</code> via TCP <code>curl</code> nyata).
+        </p>
+        <div class="grid-4" style="margin-bottom: 14px;">
+          <div class="card card-accent-cobalt">
+            <div class="metric-val" style="color: var(--sp-cobalt);">719 / 719</div>
+            <div class="metric-lbl">Total assertion lulus (9 suite, 0 gagal)</div>
+          </div>
+          <div class="card card-accent-cobalt">
+            <div class="metric-val" style="color: var(--sp-valid);">3 / 20 OK</div>
+            <div class="metric-lbl">War tiket sisa 3: 17 ditolak 409 (995 ms)</div>
+          </div>
+          <div class="card card-accent-amber">
+            <div class="metric-val" style="color: #B45309;">1 / 4 / 401</div>
+            <div class="metric-lbl">Webhook: 1 ok, 4 dup, 1x 401 (363 ms)</div>
+          </div>
+          <div class="card card-accent-red">
+            <div class="metric-val" style="color: var(--sp-invalid);">1 / 10 VALID</div>
+            <div class="metric-lbl">Double-scan: 9 duplikat 409 (533 ms)</div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <h3 style="margin-bottom: 10px;">Distribusi hasil skenario stress (real TCP)</h3>
+            <svg class="svg-fit" viewBox="0 0 460 156" role="img" aria-label="Grafik batang hasil stress test war tiket, webhook attack, dan double scan">
+              <!-- War tiket -->
+              <text x="0" y="18" fill="#111318" font-size="12" font-weight="700" font-family="system-ui, sans-serif">War tiket (20 request &rarr; 3 kursi)</text>
+              <rect x="0" y="26" width="60" height="22" rx="4" fill="#16A34A"/>
+              <rect x="64" y="26" width="340" height="22" rx="4" fill="#DC2626"/>
+              <text x="30" y="41" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">3 OK</text>
+              <text x="234" y="41" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">17 ditolak (409 insufficient_quota)</text>
+              <!-- Webhook -->
+              <text x="0" y="72" fill="#111318" font-size="12" font-weight="700" font-family="system-ui, sans-serif">Webhook attack (5 dup + 1 tampered)</text>
+              <rect x="0" y="80" width="68" height="22" rx="4" fill="#16A34A"/>
+              <rect x="72" y="80" width="264" height="22" rx="4" fill="#D97706"/>
+              <rect x="340" y="80" width="64" height="22" rx="4" fill="#DC2626"/>
+              <text x="34" y="95" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">1 proc</text>
+              <text x="204" y="95" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">4 dup ignored (200)</text>
+              <text x="372" y="95" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">1x 401</text>
+              <!-- Double scan -->
+              <text x="0" y="126" fill="#111318" font-size="12" font-weight="700" font-family="system-ui, sans-serif">Double-scan gate (10 scan QR sama)</text>
+              <rect x="0" y="134" width="46" height="20" rx="4" fill="#16A34A"/>
+              <rect x="50" y="134" width="354" height="20" rx="4" fill="#DC2626"/>
+              <text x="23" y="148" text-anchor="middle" fill="#FFFFFF" font-size="10.5" font-weight="700" font-family="ui-monospace, monospace">1</text>
+              <text x="227" y="148" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="700" font-family="ui-monospace, monospace">9 DUPLICATE (409)</text>
+            </svg>
+          </div>
+          <div class="card">
+            <h3 style="margin-bottom: 10px;">Ringkasan suite &amp; latensi</h3>
+            <table class="slide-table">
+              <thead>
+                <tr><th>Metrik / Suite</th><th>Hasil Aktual</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Unit (env, HMAC, QR signer)</td><td><strong>119 / 119 PASS</strong></td></tr>
+                <tr><td>Integrasi backend &amp; UI</td><td><strong>565 / 565 PASS</strong></td></tr>
+                <tr><td>Stress 3-port TCP <code>curl</code></td><td><strong>35 / 35 PASS</strong></td></tr>
+                <tr><td>Avg TCP <code>curl</code> hop (5 outbound)</td><td><strong>68 ms</strong> (56&ndash;85 ms)</td></tr>
+                <tr><td>Avg semua <code>eai_wire_logs</code> (21 baris)</td><td><strong>24,1 ms</strong> (0&ndash;96 ms)</td></tr>
+                <tr><td>Kebocoran token <code>TS1.</code> di 4 tabel</td><td><strong>0 baris</strong> (bersih)</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Catatan: di Windows php -S tiap port memproses berurutan; atomisitas InnoDB menjaga hasil sama di multi-worker Linux</span>
+        <span>09 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 10: Dual-Deployment & 9 Rules Compliance -->
+    <section class="slide slide-light" data-slide="10" aria-label="Slide 10 dari 11: Dual-deployment dan kepatuhan">
+      <div class="slide-top">
+        <span>OPERASIONAL &amp; PENGUMPULAN</span>
+        <span>DUAL-DEPLOYMENT</span>
+      </div>
+      <div class="slide-body">
+        <h2 class="slide-h2">Satu paket kode untuk VPS Expo &amp; laptop dosen</h2>
+        <p class="lead">
+          Kompatibilitas lintas runtime dijaga oleh patch satu baris <code>#[AllowDynamicProperties]</code>, supresi <code>E_DEPRECATED</code>, timezone WIB ganda (PHP + sesi DB), dan deteksi <code>base_url</code> sadar proxy.
+        </p>
+        <div class="card" style="padding: 12px 16px; margin-bottom: 14px;">
+          <table class="slide-table">
+            <thead>
+              <tr>
+                <th>Lingkungan</th>
+                <th>PHP &amp; DB</th>
+                <th>Web Server / Proxy</th>
+                <th>Pengamanan Utama</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Lokal Dev (FlyEnv)</strong></td>
+                <td>PHP 7.4.33 &middot; MySQL 5.7.44</td>
+                <td>Apache 2.4.72 (<code>.htaccess</code>)</td>
+                <td>Tanpa <code>ext-gd</code>; fallback <code>LocalSignedHttpKernel</code> otomatis</td>
+              </tr>
+              <tr>
+                <td><strong>BOC Dosen (.zip)</strong></td>
+                <td>PHP 7.4 &ndash; 8.x &middot; MySQL / MariaDB</td>
+                <td>XAMPP / Laragon Apache</td>
+                <td>Import <code>database/tiketsync.sql</code>; tanpa Docker/Redis/cron</td>
+              </tr>
+              <tr>
+                <td><strong>VPS Live Expo</strong></td>
+                <td>PHP 8.3.6 &middot; MariaDB 10.11.14</td>
+                <td>Nginx + <code>php8.3-fpm</code> + <code>cloudflared</code></td>
+                <td>Loopback <code>127.0.0.1:8088</code>; <code>pm.max_children = 40</code>; rute internal dikunci</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Nginx Security Locks</h3>
+            <p>Memblokir <code>/application</code>, <code>/system</code>, <code>/database</code>, <code>/deploy</code> serta mengunci <code>/api/internal/*</code>, <code>/syncpay/api/v1/*</code>, dan endpoint internal Gate ke <code>127.0.0.1</code>.</p>
+          </div>
+          <div class="card">
+            <h3>Sadar Cloudflare Tunnel</h3>
+            <p>Membaca <code>X-Forwarded-Proto</code> dan <code>CF-Visitor</code> sehingga kamera <code>getUserMedia</code> HP selalu berjalan lewat HTTPS aman.</p>
+          </div>
+          <div class="card">
+            <h3>Paket BOC 15 Januari</h3>
+            <p>Sertakan source CI3, <code>database/tiketsync.sql</code>, <code>deploy/</code>, PPT, &amp; README. Kecualikan <code>_refs/</code>, <code>.superpowers/</code>, dan <code>tiketsync.local.php</code>.</p>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>ADR 0004: Cross-Runtime PHP 7.4/8.3, Nginx &amp; cloudflared</span>
+        <span>10 / 11</span>
+      </div>
+    </section>
+
+    <!-- SLIDE 11: Live Expo Demo Architecture & QR CTA -->
+    <section class="slide slide-dark" data-slide="11" aria-label="Slide 11 dari 11: Demo live expo dan kode QR">
+      <div class="slide-top">
+        <span>DEMO LIVE EXPO</span>
+        <span>20 JANUARI 2027</span>
+      </div>
+      <div class="slide-body">
+        <div class="grid-2" style="align-items: center; gap: 28px;">
+          <div>
+            <span class="mono-tag tag-emerald">SIAP UJI 30 DETIK</span>
+            <h2 class="slide-h2" style="font-size: clamp(1.8rem, 3vw, 2.5rem);">Alur demo langsung di depan stan</h2>
+            <p class="lead">
+              Penguji cukup memindai kode QR pada X-Banner atau layar ini menggunakan kamera HP tanpa login atau instalasi aplikasi.
+            </p>
+            <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px;">
+              <div class="card" style="padding: 12px 14px;">
+                <strong style="color: #67E8F9; font-family: var(--font-mono); font-size: 13px;">01 &middot; CHECKOUT (HP PENGUJI)</strong>
+                <p style="margin-top: 2px;">Pilih acara, tier, dan jumlah (1&ndash;4). Tahan kuota 10 menit via <code>POST /checkout</code>.</p>
+              </div>
+              <div class="card" style="padding: 12px 14px;">
+                <strong style="color: #FCD34D; font-family: var(--font-mono); font-size: 13px;">02 &middot; BAYAR 1-TAP SYNCPAY</strong>
+                <p style="margin-top: 2px;">Konfirmasi simulasi QRIS; webhook HMAC memicu penerbitan e-tiket SVG otomatis.</p>
+              </div>
+              <div class="card" style="padding: 12px 14px;">
+                <strong style="color: #6EE7B7; font-family: var(--font-mono); font-size: 13px;">03 &middot; CHECK-IN &amp; MONITOR /XRAY</strong>
+                <p style="margin-top: 2px;">Scan di <code>/gate/scanner</code> (coba 2x untuk bukti <code>DUPLICATE</code>) sambil memantau jejak hop di <code>/xray</code>.</p>
+              </div>
+            </div>
+            <p style="margin: 0; font-family: var(--font-mono); font-size: 12px; color: #94A3B8;">
+              Akun staf demo &middot; Admin: <code>admin / AdminExpo2027!</code> &middot; Gate: <code>gate / GateExpo2027!</code>
+            </p>
+          </div>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 14px;">
+            <div class="qr-demo-box" style="width: min(100%, 300px);">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 33 33" width="520" height="520" shape-rendering="crispEdges" role="img" aria-label="Kode QR menuju URL live HTTPS TiketSync"><rect x="0" y="0" width="33" height="33" fill="#FFFFFF"/><g fill="#000000"><rect x="4" y="4" width="7" height="1"/><rect x="12" y="4" width="3" height="1"/><rect x="17" y="4" width="1" height="1"/><rect x="20" y="4" width="1" height="1"/><rect x="22" y="4" width="7" height="1"/><rect x="4" y="5" width="1" height="1"/><rect x="10" y="5" width="1" height="1"/><rect x="12" y="5" width="4" height="1"/><rect x="20" y="5" width="1" height="1"/><rect x="22" y="5" width="1" height="1"/><rect x="28" y="5" width="1" height="1"/><rect x="4" y="6" width="1" height="1"/><rect x="6" y="6" width="3" height="1"/><rect x="10" y="6" width="1" height="1"/><rect x="13" y="6" width="1" height="1"/><rect x="15" y="6" width="4" height="1"/><rect x="20" y="6" width="1" height="1"/><rect x="22" y="6" width="1" height="1"/><rect x="24" y="6" width="3" height="1"/><rect x="28" y="6" width="1" height="1"/><rect x="4" y="7" width="1" height="1"/><rect x="6" y="7" width="3" height="1"/><rect x="10" y="7" width="1" height="1"/><rect x="12" y="7" width="1" height="1"/><rect x="14" y="7" width="2" height="1"/><rect x="17" y="7" width="3" height="1"/><rect x="22" y="7" width="1" height="1"/><rect x="24" y="7" width="3" height="1"/><rect x="28" y="7" width="1" height="1"/><rect x="4" y="8" width="1" height="1"/><rect x="6" y="8" width="3" height="1"/><rect x="10" y="8" width="1" height="1"/><rect x="13" y="8" width="2" height="1"/><rect x="19" y="8" width="2" height="1"/><rect x="22" y="8" width="1" height="1"/><rect x="24" y="8" width="3" height="1"/><rect x="28" y="8" width="1" height="1"/><rect x="4" y="9" width="1" height="1"/><rect x="10" y="9" width="1" height="1"/><rect x="17" y="9" width="1" height="1"/><rect x="20" y="9" width="1" height="1"/><rect x="22" y="9" width="1" height="1"/><rect x="28" y="9" width="1" height="1"/><rect x="4" y="10" width="7" height="1"/><rect x="12" y="10" width="1" height="1"/><rect x="14" y="10" width="1" height="1"/><rect x="16" y="10" width="1" height="1"/><rect x="18" y="10" width="1" height="1"/><rect x="20" y="10" width="1" height="1"/><rect x="22" y="10" width="7" height="1"/><rect x="12" y="11" width="1" height="1"/><rect x="18" y="11" width="1" height="1"/><rect x="4" y="12" width="1" height="1"/><rect x="6" y="12" width="2" height="1"/><rect x="9" y="12" width="3" height="1"/><rect x="18" y="12" width="2" height="1"/><rect x="22" y="12" width="1" height="1"/><rect x="25" y="12" width="1" height="1"/><rect x="27" y="12" width="2" height="1"/><rect x="4" y="13" width="1" height="1"/><rect x="6" y="13" width="1" height="1"/><rect x="8" y="13" width="1" height="1"/><rect x="12" y="13" width="1" height="1"/><rect x="15" y="13" width="1" height="1"/><rect x="17" y="13" width="1" height="1"/><rect x="20" y="13" width="1" height="1"/><rect x="23" y="13" width="1" height="1"/><rect x="27" y="13" width="1" height="1"/><rect x="4" y="14" width="1" height="1"/><rect x="8" y="14" width="4" height="1"/><rect x="14" y="14" width="3" height="1"/><rect x="20" y="14" width="3" height="1"/><rect x="24" y="14" width="1" height="1"/><rect x="4" y="15" width="4" height="1"/><rect x="9" y="15" width="1" height="1"/><rect x="11" y="15" width="3" height="1"/><rect x="15" y="15" width="3" height="1"/><rect x="21" y="15" width="1" height="1"/><rect x="25" y="15" width="2" height="1"/><rect x="5" y="16" width="1" height="1"/><rect x="7" y="16" width="2" height="1"/><rect x="10" y="16" width="2" height="1"/><rect x="13" y="16" width="1" height="1"/><rect x="16" y="16" width="4" height="1"/><rect x="21" y="16" width="4" height="1"/><rect x="26" y="16" width="3" height="1"/><rect x="6" y="17" width="1" height="1"/><rect x="11" y="17" width="3" height="1"/><rect x="15" y="17" width="1" height="1"/><rect x="18" y="17" width="7" height="1"/><rect x="28" y="17" width="1" height="1"/><rect x="5" y="18" width="2" height="1"/><rect x="8" y="18" width="4" height="1"/><rect x="16" y="18" width="3" height="1"/><rect x="20" y="18" width="1" height="1"/><rect x="22" y="18" width="1" height="1"/><rect x="24" y="18" width="1" height="1"/><rect x="26" y="18" width="2" height="1"/><rect x="4" y="19" width="1" height="1"/><rect x="7" y="19" width="2" height="1"/><rect x="11" y="19" width="3" height="1"/><rect x="15" y="19" width="1" height="1"/><rect x="18" y="19" width="1" height="1"/><rect x="20" y="19" width="2" height="1"/><rect x="23" y="19" width="2" height="1"/><rect x="28" y="19" width="1" height="1"/><rect x="6" y="20" width="1" height="1"/><rect x="8" y="20" width="1" height="1"/><rect x="10" y="20" width="2" height="1"/><rect x="13" y="20" width="2" height="1"/><rect x="17" y="20" width="12" height="1"/><rect x="12" y="21" width="1" height="1"/><rect x="14" y="21" width="2" height="1"/><rect x="20" y="21" width="1" height="1"/><rect x="24" y="21" width="1" height="1"/><rect x="26" y="21" width="1" height="1"/><rect x="28" y="21" width="1" height="1"/><rect x="4" y="22" width="7" height="1"/><rect x="12" y="22" width="1" height="1"/><rect x="14" y="22" width="1" height="1"/><rect x="17" y="22" width="2" height="1"/><rect x="20" y="22" width="1" height="1"/><rect x="22" y="22" width="1" height="1"/><rect x="24" y="22" width="1" height="1"/><rect x="26" y="22" width="3" height="1"/><rect x="4" y="23" width="1" height="1"/><rect x="10" y="23" width="1" height="1"/><rect x="12" y="23" width="5" height="1"/><rect x="18" y="23" width="1" height="1"/><rect x="20" y="23" width="1" height="1"/><rect x="24" y="23" width="1" height="1"/><rect x="27" y="23" width="2" height="1"/><rect x="4" y="24" width="1" height="1"/><rect x="6" y="24" width="3" height="1"/><rect x="10" y="24" width="1" height="1"/><rect x="14" y="24" width="2" height="1"/><rect x="18" y="24" width="1" height="1"/><rect x="20" y="24" width="6" height="1"/><rect x="28" y="24" width="1" height="1"/><rect x="4" y="25" width="1" height="1"/><rect x="6" y="25" width="3" height="1"/><rect x="10" y="25" width="1" height="1"/><rect x="12" y="25" width="4" height="1"/><rect x="19" y="25" width="1" height="1"/><rect x="21" y="25" width="2" height="1"/><rect x="24" y="25" width="5" height="1"/><rect x="4" y="26" width="1" height="1"/><rect x="6" y="26" width="3" height="1"/><rect x="10" y="26" width="1" height="1"/><rect x="12" y="26" width="1" height="1"/><rect x="15" y="26" width="5" height="1"/><rect x="21" y="26" width="2" height="1"/><rect x="24" y="26" width="1" height="1"/><rect x="26" y="26" width="2" height="1"/><rect x="4" y="27" width="1" height="1"/><rect x="10" y="27" width="1" height="1"/><rect x="13" y="27" width="7" height="1"/><rect x="21" y="27" width="1" height="1"/><rect x="24" y="27" width="1" height="1"/><rect x="26" y="27" width="1" height="1"/><rect x="4" y="28" width="7" height="1"/><rect x="12" y="28" width="1" height="1"/><rect x="14" y="28" width="5" height="1"/><rect x="21" y="28" width="8" height="1"/></g></svg>
+              <p class="qr-demo-url">https://tiket.example.com/</p>
+              <p style="margin: 6px 0 0; font-size: 12px; color: #525866;">Ganti SVG dengan domain HTTPS VPS final sebelum Expo</p>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; font-family: var(--font-mono); font-size: 12px;">
+              <span class="flow-pill">/xray</span>
+              <span class="flow-pill">/gate/scanner</span>
+              <span class="flow-pill">/syncpay/console</span>
+              <span class="flow-pill">/admin/mailbox</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="slide-foot">
+        <span>Terima kasih &middot; Silakan pindai untuk sesi tanya jawab dan uji langsung</span>
+        <span>11 / 11</span>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    (function () {
+      var slides = Array.prototype.slice.call(document.querySelectorAll('.slide'));
+      var btnPrev = document.getElementById('btn-prev');
+      var btnNext = document.getElementById('btn-next');
+      var btnAll = document.getElementById('btn-all');
+      var btnPrint = document.getElementById('btn-print');
+      var counter = document.getElementById('slide-counter');
+      var fill = document.getElementById('progress-fill');
+      var total = slides.length;
+      var current = 0;
+
+      function updateView() {
+        var showAll = document.body.classList.contains('show-all');
+        for (var i = 0; i < total; i++) {
+          if (i === current) {
+            slides[i].classList.add('is-active');
+          } else {
+            slides[i].classList.remove('is-active');
+          }
+        }
+        counter.textContent = (current + 1) + ' / ' + total;
+        fill.style.width = (((current + 1) / total) * 100).toFixed(2) + '%';
+        btnPrev.disabled = showAll || current === 0;
+        btnNext.disabled = showAll || current === total - 1;
+      }
+
+      function goTo(index) {
+        if (document.body.classList.contains('show-all')) {
+          document.body.classList.remove('show-all');
+          btnAll.setAttribute('aria-pressed', 'false');
+          btnAll.textContent = 'Tampil semua';
+        }
+        current = Math.max(0, Math.min(total - 1, index));
+        updateView();
+        window.scrollTo(0, 0);
+      }
+
+      btnPrev.addEventListener('click', function () { goTo(current - 1); });
+      btnNext.addEventListener('click', function () { goTo(current + 1); });
+      btnAll.addEventListener('click', function () {
+        var active = document.body.classList.toggle('show-all');
+        btnAll.setAttribute('aria-pressed', active ? 'true' : 'false');
+        btnAll.textContent = active ? 'Mode slide' : 'Tampil semua';
+        updateView();
+      });
+      btnPrint.addEventListener('click', function () { window.print(); });
+
+      document.addEventListener('keydown', function (ev) {
+        if (ev.target && (ev.target.tagName === 'INPUT' || ev.target.tagName === 'TEXTAREA' || ev.target.tagName === 'BUTTON')) {
+          return;
+        }
+        if (ev.key === 'ArrowRight' || ev.key === 'PageDown' || ev.key === ' ') {
+          ev.preventDefault();
+          goTo(current + 1);
+        } else if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') {
+          ev.preventDefault();
+          goTo(current - 1);
+        } else if (ev.key === 'Home') {
+          ev.preventDefault();
+          goTo(0);
+        } else if (ev.key === 'End') {
+          ev.preventDefault();
+          goTo(total - 1);
+        }
+      });
+
+      updateView();
+    })();
+  </script>
+</body>
+</html>
