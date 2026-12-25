@@ -1,0 +1,14 @@
+DirectoryIndex index.php index.html
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block direct HTTP access to internal directories and sensitive files
+    RewriteRule ^(application|system|database|deploy|tests|_refs|\.git|\.superpowers)(/|$) - [F,L,NC]
+    RewriteRule ^(composer\.(json|lock)|\.gitignore|tiketsync\.local\.php)$ - [F,L,NC]
+
+    # Route non-file/non-directory requests to CI3 front controller
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^(.*)$ index.php?/$1 [L,QSA]
+</IfModule>

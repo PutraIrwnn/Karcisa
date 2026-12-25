@@ -1,0 +1,361 @@
+<?php
+/**
+ * Task 1 Unit & Environment Compatibility Test
+ * Verifies dynamic base_url/HTTPS detection, PHP 7.4/8.3 syntax on patched CI3 classes,
+ * secret/config resolution precedence, and portable InnoDB schema import in MySQL.
+ */
+
+$root = dirname(__DIR__, 2);
+$failures = array();
+$assertions = 0;
+
+function ts_env_assert($condition, $label)
+{
+	global $failures, $assertions;
+	$assertions++;
+	if ( ! $condition)
+	{
+		$failures[] = $label;
+		echo "[FAIL] {$label}\n";
+	}
+	else
+	{
+		echo "[PASS] {$label}\n";
+	}
+}
+
+$tiketsyncConfigFile = $root . '/application/config/tiketsync.php';
+if ( ! is_file($tiketsyncConfigFile))
+{
+	echo "[FAIL] Missing required config file: application/config/tiketsync.php\n";
+	exit(1);
+}
+require_once $tiketsyncConfigFile;
+
+$sqlFile = $root . '/database/tiketsync.sql';
+if ( ! is_file($sqlFile))
+{
+	echo "[FAIL] Missing required SQL file: database/tiketsync.sql\n";
+	exit(1);
+}
+
+// 1. detect_base_url() with X-Forwarded-Proto
+$url1 = detect_base_url(array(
+	'HTTP_X_FORWARDED_PROTO' => 'https',
+	'HTTP_HOST' => 'tiket.example.com',
+	'SCRIPT_NAME' => '/index.php',
+));
+ts_env_assert($url1 === 'https://tiket.example.com/', 'detect_base_url honors HTTP_X_FORWARDED_PROTO=https (got ' . $url1 . ')');
+
+// 2. detect_base_url() with Cloudflare CF-Visitor
+$url2 = detect_base_url(array(
+	'HTTP_CF_VISITOR' => '{"scheme":"https"}',
+	'HTTP_HOST' => 'tiket.example.com',
+	'SCRIPT_NAME' => '/index.php',
+));
+ts_env_assert($url2 === 'https://tiket.example.com/', 'detect_base_url honors HTTP_CF_VISITOR https (got ' . $url2 . ')');
+
+// 3. detect_base_url() for Apache subfolder localhost/TiketSync/
+$url3 = detect_base_url(array(
+	'HTTP_HOST' => 'localhost',
+	'SCRIPT_NAME' => '/TiketSync/index.php',
+));
+ts_env_assert($url3 === 'http://localhost/TiketSync/', 'detect_base_url handles Apache subfolder /TiketSync/ (got ' . $url3 . ')');
+
+// 4. is_https_request()
+ts_env_assert(is_https_request(array('HTTP_CF_VISITOR' => '{"scheme":"https"}')) === true, 'is_https_request returns true for CF-Visitor https');
+ts_env_assert(is_https_request(array('HTTP_X_FORWARDED_PROTO' => 'https, http')) === true, 'is_https_request handles comma-separated X-Forwarded-Proto');
+ts_env_assert(is_https_request(array('HTTP_HOST' => 'localhost', 'HTTPS' => 'off')) === false, 'is_https_request returns false for plain HTTP');
+
+// 4b. tiketsync_config() env override and default
+$prevVal = getenv('HOLD_TTL_MINUTES');
+putenv('HOLD_TTL_MINUTES=15');
+ts_env_assert((string) tiketsync_config('HOLD_TTL_MINUTES', '10') === '15', 'tiketsync_config prefers getenv() override');
+if ($prevVal === false)
+{
+	putenv('HOLD_TTL_MINUTES');
+}
+else
+{
+	putenv('HOLD_TTL_MINUTES=' . $prevVal);
+}
+ts_env_assert((string) tiketsync_config('NONEXISTENT_KEY_XYZ', 'fallback_ok') === 'fallback_ok', 'tiketsync_config returns default when unset');
+
+// 5. All 21 patched CI3 core classes have #[AllowDynamicProperties] and pass php -l
+$patchedClasses = array(
+	'core/Controller.php',
+	'core/Model.php',
+	'core/URI.php',
+	'core/Router.php',
+	'core/Loader.php',
+	'core/Config.php',
+	'core/Input.php',
+	'core/Output.php',
+	'core/Security.php',
+	'core/Lang.php',
+	'core/Benchmark.php',
+	'core/Hooks.php',
+	'core/Utf8.php',
+	'core/Exceptions.php',
+	'core/Log.php',
+	'database/DB_driver.php',
+	'database/DB_query_builder.php',
+	'database/DB_result.php',
+	'libraries/Session/Session.php',
+	'libraries/Form_validation.php',
+	'libraries/Email.php',
+);
+
+$phpBin = PHP_BINARY;
+$allLintOk = true;
+$allAttrOk = true;
+$lintErrors = array();
+
+foreach ($patchedClasses as $rel)
+{
+	$full = $root . '/system/' . $rel;
+	if ( ! is_file($full))
+	{
+		$allAttrOk = false;
+		$lintErrors[] = "missing {$rel}";
+		continue;
+	}
+	$src = file_get_contents($full);
+	if ( ! preg_match('/^#\[AllowDynamicProperties\]\r?\n(?:abstract )?class\s+CI_/m', $src))
+	{
+		$allAttrOk = false;
+		$lintErrors[] = "missing attr in {$rel}";
+	}
+	$out = array();
+	$code = 0;
+	exec(escapeshellarg($phpBin) . ' -l ' . escapeshellarg($full) . ' 2>&1', $out, $code);
+	if ($code !== 0)
+	{
+		$allLintOk = false;
+		$lintErrors[] = implode(' ', $out);
+	}
+}
+ts_env_assert($allAttrOk, 'All 21 CI3 core classes carry single-line #[AllowDynamicProperties]' . ($lintErrors ? ' (' . implode('; ', $lintErrors) . ')' : ''));
+ts_env_assert($allLintOk, 'All 21 patched CI3 core classes pass php -l with zero errors');
+
+// Also check index.php sets Asia/Jakarta and suppresses deprecations
+$indexSrc = file_get_contents($root . '/index.php');
+ts_env_assert(strpos($indexSrc, "date_default_timezone_set('Asia/Jakarta')") !== false, 'index.php sets Asia/Jakarta timezone');
+ts_env_assert(strpos($indexSrc, '~E_DEPRECATED') !== false && strpos($indexSrc, '~E_USER_DEPRECATED') !== false, 'index.php suppresses E_DEPRECATED and E_USER_DEPRECATED');
+
+// 6. SQL portability and schema integrity in tiketsync_test
+$sqlContent = file_get_contents($sqlFile);
+ts_env_assert( ! preg_match('/^\s*(CREATE\s+DATABASE|USE\s+)/im', $sqlContent), 'tiketsync.sql omits CREATE DATABASE / USE statements');
+
+$dbHost = (string) tiketsync_config('DB_HOST', '127.0.0.1');
+$dbPort = (int) tiketsync_config('DB_PORT', 3306);
+$dbUser = (string) tiketsync_config('DB_USER', 'root');
+$dbName = 'tiketsync_test';
+$envPass = getenv('TIKETSYNC_TEST_DB_PASS');
+$passCandidates = ($envPass !== false) ? array($envPass) : array((string) tiketsync_config('DB_PASSWORD', ''), 'root', '');
+$passCandidates = array_values(array_unique($passCandidates));
+
+$mysqli = null;
+$connectedPass = '';
+foreach ($passCandidates as $candidate)
+{
+	$conn = @new mysqli($dbHost, $dbUser, $candidate, '', $dbPort);
+	if ($conn && ! $conn->connect_errno)
+	{
+		$mysqli = $conn;
+		$connectedPass = $candidate;
+		break;
+	}
+}
+ts_env_assert($mysqli !== null, 'Connected to MySQL server for schema verification');
+
+if ($mysqli !== null)
+{
+	$mysqli->query("SET time_zone = '+07:00'");
+	$mysqli->query("SET SESSION sql_mode = CONCAT_WS(',', NULLIF(@@sql_mode, ''), 'STRICT_ALL_TABLES')");
+	$mysqli->query("DROP DATABASE IF EXISTS `{$dbName}`");
+	$created = $mysqli->query("CREATE DATABASE `{$dbName}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+	ts_env_assert($created === true, 'Created fresh tiketsync_test database');
+
+	$mysqli->select_db($dbName);
+	$mysqli->set_charset('utf8mb4');
+
+	$importOk = $mysqli->multi_query($sqlContent);
+	$importError = '';
+	if ( ! $importOk)
+	{
+		$importError = $mysqli->error;
+	}
+	else
+	{
+		do
+		{
+			if ($res = $mysqli->store_result())
+			{
+				$res->free();
+			}
+			if ($mysqli->errno)
+			{
+				$importOk = false;
+				$importError = $mysqli->error;
+				break;
+			}
+		} while ($mysqli->more_results() && $mysqli->next_result());
+	}
+	ts_env_assert($importOk, 'tiketsync.sql imports cleanly into tiketsync_test under STRICT_ALL_TABLES' . ($importError ? ' (' . $importError . ')' : ''));
+
+	$expectedTables = array(
+		'core_staff_users',
+		'core_events',
+		'core_ticket_tiers',
+		'core_orders',
+		'core_processed_webhooks',
+		'syncpay_charges',
+		'syncpay_webhook_deliveries',
+		'gate_tickets',
+		'gate_outbox_messages',
+		'gate_scan_audits',
+		'eai_wire_logs',
+	);
+	$tableRows = array();
+	$tRes = $mysqli->query("SELECT TABLE_NAME, ENGINE, TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = '{$dbName}'");
+	while ($row = $tRes->fetch_assoc())
+	{
+		$tableRows[$row['TABLE_NAME']] = $row;
+	}
+	$missingTables = array_diff($expectedTables, array_keys($tableRows));
+	ts_env_assert(count($missingTables) === 0, 'All 11 expected tables exist' . ($missingTables ? ' (missing: ' . implode(', ', $missingTables) . ')' : ''));
+
+	$badEngineOrCollation = array();
+	foreach ($tableRows as $name => $meta)
+	{
+		if ($meta['ENGINE'] !== 'InnoDB' || $meta['TABLE_COLLATION'] !== 'utf8mb4_unicode_ci')
+		{
+			$badEngineOrCollation[] = "{$name}({$meta['ENGINE']}/{$meta['TABLE_COLLATION']})";
+		}
+	}
+	ts_env_assert(count($badEngineOrCollation) === 0, 'All tables use InnoDB + utf8mb4_unicode_ci' . ($badEngineOrCollation ? ' (' . implode(', ', $badEngineOrCollation) . ')' : ''));
+
+	// Verify zero cross-prefix foreign keys
+	$fkRes = $mysqli->query("SELECT TABLE_NAME, REFERENCED_TABLE_NAME FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = '{$dbName}' AND REFERENCED_TABLE_NAME IS NOT NULL");
+	$crossFks = array();
+	while ($fk = $fkRes->fetch_assoc())
+	{
+		$srcPrefix = strtok($fk['TABLE_NAME'], '_');
+		$dstPrefix = strtok($fk['REFERENCED_TABLE_NAME'], '_');
+		if ($srcPrefix !== $dstPrefix)
+		{
+			$crossFks[] = $fk['TABLE_NAME'] . '->' . $fk['REFERENCED_TABLE_NAME'];
+		}
+	}
+	ts_env_assert(count($crossFks) === 0, 'Zero foreign keys cross service prefixes' . ($crossFks ? ' (' . implode(', ', $crossFks) . ')' : ''));
+
+	// Verify key UNIQUE indexes
+	$idxRes = $mysqli->query("SELECT TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = '{$dbName}' AND NON_UNIQUE = 0 GROUP BY TABLE_NAME, INDEX_NAME");
+	$uniques = array();
+	while ($idx = $idxRes->fetch_assoc())
+	{
+		$uniques[$idx['TABLE_NAME'] . ':' . $idx['cols']] = true;
+	}
+	$requiredUniques = array(
+		'core_staff_users:username',
+		'core_events:slug',
+		'core_orders:order_code',
+		'core_processed_webhooks:idempotency_key',
+		'syncpay_charges:charge_id',
+		'syncpay_charges:external_order_code',
+		'gate_tickets:ticket_public_id',
+		'gate_tickets:order_code,ticket_index',
+		'gate_outbox_messages:order_code,channel',
+	);
+	$missingUniques = array();
+	foreach ($requiredUniques as $req)
+	{
+		if (empty($uniques[$req]))
+		{
+			$missingUniques[] = $req;
+		}
+	}
+	ts_env_assert(count($missingUniques) === 0, 'All required UNIQUE indexes exist' . ($missingUniques ? ' (missing: ' . implode(', ', $missingUniques) . ')' : ''));
+
+	// Verify seed data (2 published events + admin/gate bcrypt staff users)
+	$evRes = $mysqli->query("SELECT slug FROM core_events WHERE status = 'PUBLISHED' ORDER BY slug");
+	$slugs = array();
+	while ($r = $evRes->fetch_assoc())
+	{
+		$slugs[] = $r['slug'];
+	}
+	ts_env_assert(
+		in_array('soundwave-campus-fest-2027', $slugs, true) && in_array('tech-integration-summit-2027', $slugs, true),
+		'Seed includes both published Jan 2027 events'
+	);
+
+	$staffRes = $mysqli->query("SELECT username, password_hash, role FROM core_staff_users");
+	$staff = array();
+	while ($r = $staffRes->fetch_assoc())
+	{
+		$staff[$r['username']] = $r;
+	}
+	ts_env_assert(
+		isset($staff['admin']) && $staff['admin']['role'] === 'ADMIN' && password_verify('AdminExpo2027!', $staff['admin']['password_hash']),
+		'Seed admin staff user verifies with AdminExpo2027!'
+	);
+	ts_env_assert(
+		isset($staff['gate']) && $staff['gate']['role'] === 'GATE' && password_verify('GateExpo2027!', $staff['gate']['password_hash']),
+		'Seed gate staff user verifies with GateExpo2027!'
+	);
+
+	// Verify critical columns exist
+	$colCheck = function ($table, $column) use ($mysqli, $dbName) {
+		$q = $mysqli->query("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = '{$dbName}' AND TABLE_NAME = '{$table}' AND COLUMN_NAME = '{$column}'");
+		return ($q && $q->num_rows === 1) ? $q->fetch_assoc()['COLUMN_TYPE'] : null;
+	};
+	ts_env_assert($colCheck('core_orders', 'access_salt') === 'char(32)', 'core_orders.access_salt is CHAR(32)');
+	ts_env_assert(strpos((string) $colCheck('core_orders', 'status'), 'PAID_PENDING_FULFILLMENT') !== false && strpos((string) $colCheck('core_orders', 'status'), 'PAID_LATE_CONFLICT') !== false, 'core_orders.status includes PAID_PENDING_FULFILLMENT and PAID_LATE_CONFLICT');
+	ts_env_assert($colCheck('syncpay_charges', 'charge_id') === 'char(32)', 'syncpay_charges.charge_id is CHAR(32)');
+	ts_env_assert($colCheck('gate_tickets', 'event_ref') === 'varchar(64)', 'gate_tickets.event_ref is VARCHAR(64)');
+	ts_env_assert($colCheck('gate_outbox_messages', 'payload_json') === 'longtext', 'gate_outbox_messages.payload_json is LONGTEXT');
+	ts_env_assert($colCheck('eai_wire_logs', 'payload_summary_json') === 'longtext', 'eai_wire_logs.payload_summary_json is LONGTEXT');
+
+	// Verify CI3 mysqli_driver.php executes SET SESSION ... time_zone = '+07:00' and STRICT_ALL_TABLES on connect
+	$ciDbProbe = '<?php '
+		. "define('ENVIRONMENT', 'testing');"
+		. "define('BASEPATH', " . var_export($root . '/system/', true) . ");"
+		. "define('APPPATH', " . var_export($root . '/application/', true) . ");"
+		. "require BASEPATH . 'core/Common.php';"
+		. "require APPPATH . 'config/database.php';"
+		. "\$cfg = \$db['default'];"
+		. "\$cfg['database'] = " . var_export($dbName, true) . ";"
+		. "\$cfg['password'] = " . var_export($connectedPass, true) . ";"
+		. "require BASEPATH . 'database/DB.php';"
+		. "\$ciDb = DB(\$cfg, TRUE);"
+		. "\$row = \$ciDb->query('SELECT @@session.time_zone AS tz, @@session.sql_mode AS mode')->row_array();"
+		. "echo json_encode(\$row);"
+		. "\$ciDb->close();";
+	$probeOut = array();
+	$probeCode = 0;
+	$probeFile = sys_get_temp_dir() . '/tiketsync_ci_db_probe_' . getmypid() . '.php';
+	file_put_contents($probeFile, $ciDbProbe);
+	exec(escapeshellarg($phpBin) . ' ' . escapeshellarg($probeFile) . ' 2>&1', $probeOut, $probeCode);
+	@unlink($probeFile);
+	$probeData = json_decode(implode('', $probeOut), true);
+	ts_env_assert(
+		$probeCode === 0 && is_array($probeData) && ($probeData['tz'] ?? '') === '+07:00' && strpos((string) ($probeData['mode'] ?? ''), 'STRICT_ALL_TABLES') !== false,
+		'CI3 mysqli_driver sets session time_zone=+07:00 and STRICT_ALL_TABLES on connect (got ' . implode(' ', $probeOut) . ')'
+	);
+
+	// Verify CI3 config files parse cleanly
+	$cfgToLint = array('autoload.php', 'config.php', 'database.php', 'routes.php', 'tiketsync.php');
+	foreach ($cfgToLint as $cf)
+	{
+		$out = array();
+		$code = 0;
+		exec(escapeshellarg($phpBin) . ' -l ' . escapeshellarg($root . '/application/config/' . $cf) . ' 2>&1', $out, $code);
+		ts_env_assert($code === 0, "application/config/{$cf} passes php -l");
+	}
+
+	$mysqli->close();
+}
+
+echo "\nSummary: {$assertions} assertions, " . count($failures) . " failures.\n";
+exit(count($failures) === 0 ? 0 : 1);
