@@ -258,6 +258,16 @@ ts_assert(strpos($appCss, 'cursor: pointer') !== false, 'app.css defines cursor:
 ts_assert(strpos($appCss, '44px') !== false, 'app.css enforces >=44px tap targets');
 ts_assert(preg_match('/(?:@import\s+url\(|url\()\s*["\']?https?:/i', $tokensCss . "\n" . $appCss) !== 1, 'CSS files contain zero external http(s) URLs');
 
+// Fix round 1 regressions: mobile header overflow & unclipped stepper focus ring
+$headerInnerBlock = preg_match('/\.header-inner\s*\{([^}]*)\}/s', $appCss, $hm) === 1 ? $hm[1] : '';
+ts_assert(strpos($headerInnerBlock, 'flex-wrap: wrap') !== false, 'app.css .header-inner wraps cleanly on narrow viewports');
+$brandSubBlock = preg_match('/\.brand-subtitle\s*\{([^}]*)\}/s', $appCss, $bsm) === 1 ? $bsm[1] : '';
+ts_assert(strpos($brandSubBlock, 'display: none') !== false, 'app.css .brand-subtitle hides below 640px to prevent 375px overflow');
+ts_assert(preg_match('/@media\s*\(min-width:\s*640px\)\s*\{.*?\.brand-subtitle\s*\{[^}]*display:\s*inline/s', $appCss) === 1, 'app.css restores .brand-subtitle at >=640px');
+$qtyStepperBlock = preg_match('/\.qty-stepper\s*\{([^}]*)\}/s', $appCss, $qsm) === 1 ? $qsm[1] : '';
+ts_assert($qtyStepperBlock !== '' && strpos($qtyStepperBlock, 'overflow: hidden') === false, 'app.css .qty-stepper does not clip focus rings with overflow: hidden');
+ts_assert(preg_match('/\.qty-btn:focus-visible[^{]*\{[^}]*z-index:\s*1/s', $appCss) === 1, 'app.css raises .qty-btn/.qty-input z-index on :focus-visible');
+
 if ($serverUp)
 {
 	// 1. GET / — Catalog
