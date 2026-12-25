@@ -130,6 +130,11 @@ if ( ! function_exists('is_https_request'))
 			return true;
 		}
 
+		if ( ! empty($server['HTTP_FRONT_END_HTTPS']) && strtolower((string) $server['HTTP_FRONT_END_HTTPS']) !== 'off')
+		{
+			return true;
+		}
+
 		if ( ! empty($server['HTTP_CF_VISITOR']))
 		{
 			$visitor = json_decode((string) $server['HTTP_CF_VISITOR'], true);

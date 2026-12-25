@@ -65,7 +65,50 @@ ts_env_assert($url3 === 'http://localhost/TiketSync/', 'detect_base_url handles 
 // 4. is_https_request()
 ts_env_assert(is_https_request(array('HTTP_CF_VISITOR' => '{"scheme":"https"}')) === true, 'is_https_request returns true for CF-Visitor https');
 ts_env_assert(is_https_request(array('HTTP_X_FORWARDED_PROTO' => 'https, http')) === true, 'is_https_request handles comma-separated X-Forwarded-Proto');
+ts_env_assert(is_https_request(array('HTTP_FRONT_END_HTTPS' => 'on')) === true, 'is_https_request honors HTTP_FRONT_END_HTTPS');
 ts_env_assert(is_https_request(array('HTTP_HOST' => 'localhost', 'HTTPS' => 'off')) === false, 'is_https_request returns false for plain HTTP');
+
+// 4a. CI3 Common.php is_https() parity with is_https_request() (prevents dropped CSRF cookies behind CF/proxy)
+$httpsProbe = '<?php '
+	. "define('BASEPATH', " . var_export($root . '/system/', true) . ");"
+	. "require BASEPATH . 'core/Common.php';"
+	. "\$cases = array("
+	. "'cf_visitor' => array('server' => array('HTTP_CF_VISITOR' => '{\"scheme\":\"https\"}'), 'want' => true),"
+	. "'xfp_multi' => array('server' => array('HTTP_X_FORWARDED_PROTO' => 'https, http'), 'want' => true),"
+	. "'xf_ssl' => array('server' => array('HTTP_X_FORWARDED_SSL' => 'on'), 'want' => true),"
+	. "'port_443' => array('server' => array('SERVER_PORT' => '443'), 'want' => true),"
+	. "'fe_https' => array('server' => array('HTTP_FRONT_END_HTTPS' => 'on'), 'want' => true),"
+	. "'plain_http' => array('server' => array('HTTP_HOST' => 'localhost', 'HTTPS' => 'off'), 'want' => false),"
+	. ");"
+	. "\$results = array();"
+	. "foreach (\$cases as \$name => \$case) {"
+	. "  \$_SERVER = \$case['server'];"
+	. "  \$results[\$name] = (is_https() === \$case['want']);"
+	. "}"
+	. "echo json_encode(\$results);";
+$httpsProbeFile = sys_get_temp_dir() . '/tiketsync_https_probe_' . getmypid() . '.php';
+file_put_contents($httpsProbeFile, $httpsProbe);
+$httpsOut = array();
+$httpsCode = 0;
+exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($httpsProbeFile) . ' 2>&1', $httpsOut, $httpsCode);
+@unlink($httpsProbeFile);
+$httpsResults = json_decode(implode('', $httpsOut), true);
+ts_env_assert(
+	$httpsCode === 0 && is_array($httpsResults) && ($httpsResults['cf_visitor'] ?? false) === true,
+	'CI3 is_https() returns TRUE for HTTP_CF_VISITOR https'
+);
+ts_env_assert(
+	$httpsCode === 0 && is_array($httpsResults) && ($httpsResults['xfp_multi'] ?? false) === true,
+	'CI3 is_https() returns TRUE for comma-separated HTTP_X_FORWARDED_PROTO'
+);
+ts_env_assert(
+	$httpsCode === 0 && is_array($httpsResults)
+		&& ($httpsResults['xf_ssl'] ?? false) === true
+		&& ($httpsResults['port_443'] ?? false) === true
+		&& ($httpsResults['fe_https'] ?? false) === true
+		&& ($httpsResults['plain_http'] ?? false) === true,
+	'CI3 is_https() matches is_https_request() for X-Forwarded-Ssl, port 443, Front-End-Https, and plain HTTP'
+);
 
 // 4b. tiketsync_config() env override and default
 $prevVal = getenv('HOLD_TTL_MINUTES');

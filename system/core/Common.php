@@ -348,17 +348,37 @@ if ( ! function_exists('is_https'))
 	 */
 	function is_https()
 	{
-		if ( ! empty($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) !== 'off')
+		if ( ! empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
 		{
 			return TRUE;
 		}
-		elseif (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower($_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https')
+		if (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
 		{
 			return TRUE;
 		}
-		elseif ( ! empty($_SERVER['HTTP_FRONT_END_HTTPS']) && strtolower($_SERVER['HTTP_FRONT_END_HTTPS']) !== 'off')
+		if ( ! empty($_SERVER['HTTP_X_FORWARDED_PROTO']))
+		{
+			$parts = explode(',', (string) $_SERVER['HTTP_X_FORWARDED_PROTO']);
+			if (strtolower(trim($parts[0])) === 'https')
+			{
+				return TRUE;
+			}
+		}
+		if ( ! empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on')
 		{
 			return TRUE;
+		}
+		if ( ! empty($_SERVER['HTTP_FRONT_END_HTTPS']) && strtolower((string) $_SERVER['HTTP_FRONT_END_HTTPS']) !== 'off')
+		{
+			return TRUE;
+		}
+		if ( ! empty($_SERVER['HTTP_CF_VISITOR']))
+		{
+			$visitor = json_decode((string) $_SERVER['HTTP_CF_VISITOR'], TRUE);
+			if (is_array($visitor) && isset($visitor['scheme']) && strtolower((string) $visitor['scheme']) === 'https')
+			{
+				return TRUE;
+			}
 		}
 
 		return FALSE;
