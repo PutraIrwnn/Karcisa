@@ -56,20 +56,16 @@
 		var taxPct = clampNum(taxInput ? taxInput.value : defaults.tax, 0, 50);
 		var flatIdr = Math.round(clampNum(flatInput ? flatInput.value : defaults.flat, 0, 50000));
 
-		var sumGross = 0;
-		var sumFee = 0;
-		var sumTax = 0;
-		var sumNet = 0;
+		var totalGross = 0;
+		var totalOrders = 0;
 
 		rows.forEach(function (tr) {
 			var gross = parseInt(tr.getAttribute('data-gross') || '0', 10) || 0;
 			var orders = parseInt(tr.getAttribute('data-orders') || '0', 10) || 0;
 			var calc = computeRow(gross, orders, feePct, taxPct, flatIdr);
 
-			sumGross += calc.gross;
-			sumFee += calc.fee;
-			sumTax += calc.tax;
-			sumNet += calc.net;
+			totalGross += gross;
+			totalOrders += orders;
 
 			var feeCell = tr.querySelector('[data-col-fee]');
 			var taxCell = tr.querySelector('[data-col-tax]');
@@ -79,10 +75,12 @@
 			if (netCell) { netCell.textContent = formatIdr(calc.net); }
 		});
 
-		if (totalGrossEl) { totalGrossEl.textContent = formatIdr(sumGross); }
-		if (totalFeeEl) { totalFeeEl.textContent = formatIdr(sumFee); }
-		if (totalTaxEl) { totalTaxEl.textContent = formatIdr(sumTax); }
-		if (totalNetEl) { totalNetEl.textContent = formatIdr(sumNet); }
+		// Match server-side tiketsync_calculate_settlement() by rounding totals once.
+		var totals = computeRow(totalGross, totalOrders, feePct, taxPct, flatIdr);
+		if (totalGrossEl) { totalGrossEl.textContent = formatIdr(totals.gross); }
+		if (totalFeeEl) { totalFeeEl.textContent = formatIdr(totals.fee); }
+		if (totalTaxEl) { totalTaxEl.textContent = formatIdr(totals.tax); }
+		if (totalNetEl) { totalNetEl.textContent = formatIdr(totals.net); }
 		if (feeLabelEl) {
 			feeLabelEl.textContent = feePct.toString().replace('.', ',') + '% + ' + formatIdr(flatIdr) + '/pesanan';
 		}

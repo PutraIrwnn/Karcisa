@@ -122,6 +122,7 @@
 		var reconcileBtn = reconcileForm ? reconcileForm.querySelector('button[type="submit"]') : null;
 		var reconcileBtnLabel = reconcileBtn ? (reconcileBtn.querySelector('[data-btn-label]') || reconcileBtn) : null;
 		var pollTimer = null;
+		var inFlight = false;
 		var stopped = false;
 
 		function stopPolling() {
@@ -155,9 +156,10 @@
 		}
 
 		function fetchStatus() {
-			if (stopped || !statusUrl) {
+			if (stopped || inFlight || !statusUrl) {
 				return;
 			}
+			inFlight = true;
 			fetch(statusUrl, {
 				method: 'GET',
 				credentials: 'same-origin',
@@ -175,6 +177,9 @@
 					if (liveNote) {
 						liveNote.textContent = 'Gagal memeriksa status otomatis. Gunakan tombol Sinkronkan status.';
 					}
+				})
+				.finally(function () {
+					inFlight = false;
 				});
 		}
 
@@ -257,6 +262,7 @@
 		var timer = null;
 		var inFlight = false;
 		var stopped = false;
+		var failCount = 0;
 
 		function stopPayPoll() {
 			stopped = true;
@@ -352,6 +358,7 @@
 					return resp.json();
 				})
 				.then(function (data) {
+					failCount = 0;
 					if (!data || !data.charge || typeof data.charge.status !== 'string') {
 						return null;
 					}
@@ -378,7 +385,10 @@
 					return null;
 				})
 				.catch(function () {
-					// Keep silent on transient network error and retry on next tick
+					failCount += 1;
+					if (noteEl && failCount >= 3) {
+						noteEl.textContent = 'Koneksi ke sistem pembayaran sedang terganggu. Mencoba ulang otomatis, atau muat ulang halaman.';
+					}
 				})
 				.finally(function () {
 					inFlight = false;

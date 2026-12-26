@@ -143,7 +143,7 @@ $this->load->view('layouts/stage_pass', array(
 							$tHolder = (string) ($ticket['holder_name'] ?? $order['buyer_name']);
 							$tPublicId = (string) ($ticket['ticket_public_id'] ?? '');
 							?>
-							<article class="ticket-card">
+							<article class="ticket-card" data-ticket-status="<?php echo htmlspecialchars($tStatus, ENT_QUOTES, 'UTF-8'); ?>">
 								<div class="ticket-stub-top">
 									<div class="ticket-header-row">
 										<span class="ticket-index">Tiket #<?php echo $tIndex; ?></span>

@@ -125,8 +125,18 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 				fwrite($socket, $cmd . "\r\n");
 			};
 
+			$ehloHost = 'karcisa.local';
+			if (strpos($fromEmail, '@') !== false)
+			{
+				$domainPart = strtolower(trim(substr($fromEmail, strpos($fromEmail, '@') + 1)));
+				if (preg_match('/^[a-z0-9.-]+$/', $domainPart) === 1)
+				{
+					$ehloHost = $domainPart;
+				}
+			}
+
 			$expect(array(220));
-			$writeCmd('EHLO tiketsync.local');
+			$writeCmd('EHLO ' . $ehloHost);
 			$expect(array(250));
 
 			if ($crypto === 'tls')
@@ -137,7 +147,7 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 				{
 					throw new RuntimeException('smtp_starttls_failed');
 				}
-				$writeCmd('EHLO tiketsync.local');
+				$writeCmd('EHLO ' . $ehloHost);
 				$expect(array(250));
 			}
 
@@ -160,7 +170,10 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 
 			$encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 			$encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
+			$msgId = '<' . bin2hex(random_bytes(12)) . '@' . $ehloHost . '>';
 			$headers = array(
+				'Date: ' . date('r'),
+				'Message-ID: ' . $msgId,
 				'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
 				'To: <' . $recipient . '>',
 				'Subject: ' . $encodedSubject,

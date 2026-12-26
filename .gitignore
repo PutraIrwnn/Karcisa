@@ -17,3 +17,7 @@ application/cache/*
 *.bak
 .DS_Store
 Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.tmp

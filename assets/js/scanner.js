@@ -45,6 +45,8 @@
 
 	var scanner = null;
 	var cameraRunning = false;
+	var startPending = false;
+	var stopRequested = false;
 	var busy = false;
 	var selectingEvent = false;
 	var soundEnabled = true;
@@ -265,10 +267,15 @@
 				});
 			})
 			.then(function (res) {
+				if (res.status === 401 || res.status === 403) {
+					playTone(false);
+					setVerdict('rejected', 'SESI BERAKHIR ATAU DITOLAK', 'Silakan masuk kembali ke halaman staf untuk melanjutkan pemindaian (HTTP ' + res.status + ').', []);
+					return false;
+				}
 				if (!res.json || typeof res.json.verdict === 'undefined') {
 					playTone(false);
 					setVerdict('rejected', 'KESALAHAN SISTEM', 'Respons layanan gate tidak dapat dibaca (HTTP ' + res.status + ').', []);
-					return;
+					return false;
 				}
 				var data = res.json;
 				var isValid = data.verdict === 'VALID' && data.ok === true;
@@ -298,17 +305,19 @@
 					details
 				);
 				appendAuditRow(data, selectedEvent);
+				return true;
 			})
 			.catch(function () {
 				playTone(false);
 				setVerdict('rejected', 'KONEKSI TERPUTUS', 'Tidak dapat menghubungi layanan check-in. Periksa jaringan lalu coba lagi.', []);
+				return false;
 			})
-			.finally(function () {
+			.then(function (resolved) {
 				busy = false;
 				if (submitBtn) {
 					submitBtn.disabled = false;
 				}
-				if (source === 'manual' && tokenInput) {
+				if (resolved && source === 'manual' && tokenInput) {
 					tokenInput.value = '';
 					tokenInput.focus();
 				}
@@ -336,6 +345,12 @@
 	}
 
 	function stopCamera() {
+		if (startPending) {
+			stopRequested = true;
+			setCameraStatus('Menghentikan kamera...');
+			if (stopCamBtn) { stopCamBtn.disabled = true; }
+			return;
+		}
 		if (!scanner || !cameraRunning) {
 			if (startCamBtn) { startCamBtn.disabled = false; }
 			if (stopCamBtn) { stopCamBtn.disabled = true; }
@@ -346,6 +361,7 @@
 			.catch(function () {})
 			.finally(function () {
 				cameraRunning = false;
+				stopRequested = false;
 				if (readerEl) { readerEl.classList.remove('is-scanning'); }
 				if (startCamBtn) { startCamBtn.disabled = false; }
 				if (stopCamBtn) { stopCamBtn.disabled = true; }
@@ -355,7 +371,7 @@
 	}
 
 	function startCamera() {
-		if (cameraRunning) {
+		if (cameraRunning || startPending) {
 			return;
 		}
 		if (typeof window.Html5Qrcode !== 'function') {
@@ -377,14 +393,17 @@
 			scanner = new window.Html5Qrcode('qr-reader');
 		}
 
+		startPending = true;
+		stopRequested = false;
 		if (startCamBtn) { startCamBtn.disabled = true; }
+		if (stopCamBtn) { stopCamBtn.disabled = false; }
 		setCameraStatus('Meminta akses kamera belakang...');
 
 		scanner.start(
 			{ facingMode: 'environment' },
 			{ fps: 10, qrbox: { width: 220, height: 220 } },
 			function onScanSuccess(decodedText) {
-				if (selectingEvent) {
+				if (selectingEvent || stopRequested) {
 					return;
 				}
 				var now = Date.now();
@@ -400,12 +419,19 @@
 			}
 		)
 			.then(function () {
+				startPending = false;
 				cameraRunning = true;
+				if (stopRequested) {
+					stopCamera();
+					return;
+				}
 				if (readerEl) { readerEl.classList.add('is-scanning'); }
 				if (stopCamBtn) { stopCamBtn.disabled = false; }
 				setCameraStatus('Kamera aktif. Arahkan kode QR tiket ke bingkai pemindaian.');
 			})
 			.catch(function () {
+				startPending = false;
+				stopRequested = false;
 				cameraRunning = false;
 				if (startCamBtn) { startCamBtn.disabled = false; }
 				if (stopCamBtn) { stopCamBtn.disabled = true; }
@@ -423,13 +449,16 @@
 				selectGuardTimer = null;
 			}
 		};
-		eventSelect.addEventListener('mousedown', function () {
+		var armSelectGuard = function () {
 			selectingEvent = true;
 			if (selectGuardTimer !== null) {
 				window.clearTimeout(selectGuardTimer);
 			}
 			selectGuardTimer = window.setTimeout(clearSelectGuard, 3000);
-		});
+		};
+		eventSelect.addEventListener('pointerdown', armSelectGuard);
+		eventSelect.addEventListener('focus', armSelectGuard);
+		eventSelect.addEventListener('keydown', armSelectGuard);
 		eventSelect.addEventListener('blur', clearSelectGuard);
 		eventSelect.addEventListener('change', function () {
 			clearSelectGuard();

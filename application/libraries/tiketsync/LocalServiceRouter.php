@@ -266,13 +266,32 @@ class LocalServiceRouter
 				$limitRaw = isset($req['query']['limit']) ? (int) $req['query']['limit'] : 50;
 				$limit = ($limitRaw > 0) ? min(200, $limitRaw) : 50;
 				$orderCode = isset($req['query']['order_code']) ? trim((string) $req['query']['order_code']) : '';
+				$ticketPublicId = isset($req['query']['ticket_public_id']) ? strtolower(trim((string) $req['query']['ticket_public_id'])) : '';
+				$rawRefs = isset($req['query']['event_refs']) ? trim((string) $req['query']['event_refs']) : '';
+				$eventRefs = null;
+				if ($rawRefs !== '')
+				{
+					$eventRefs = array();
+					foreach (explode(',', $rawRefs) as $slugPart)
+					{
+						$s = trim($slugPart);
+						if ($s !== '' && preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/', $s) === 1)
+						{
+							$eventRefs[] = $s;
+						}
+					}
+				}
 				if ($orderCode !== '' && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) !== 1)
+				{
+					return array('status' => 200, 'json' => array('tickets' => array()), 'hmac_status' => 'VALID');
+				}
+				if ($ticketPublicId !== '' && preg_match('/^[a-f0-9]{32}$/', $ticketPublicId) !== 1)
 				{
 					return array('status' => 200, 'json' => array('tickets' => array()), 'hmac_status' => 'VALID');
 				}
 				return array(
 					'status' => 200,
-					'json' => array('tickets' => $resolvedModel->listTickets($limit, $orderCode)),
+					'json' => array('tickets' => $resolvedModel->listTickets($limit, $orderCode, $eventRefs, $ticketPublicId)),
 					'hmac_status' => 'VALID',
 				);
 			},
@@ -352,10 +371,24 @@ class LocalServiceRouter
 		$kernel->registerRoute(
 			'GET',
 			'/gate/api/v1/summary',
-			function () use ($resolvedModel): array {
+			function (array $req) use ($resolvedModel): array {
+				$rawRefs = isset($req['query']['event_refs']) ? trim((string) $req['query']['event_refs']) : '';
+				$eventRefs = null;
+				if ($rawRefs !== '')
+				{
+					$eventRefs = array();
+					foreach (explode(',', $rawRefs) as $slugPart)
+					{
+						$s = trim($slugPart);
+						if ($s !== '' && preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/', $s) === 1)
+						{
+							$eventRefs[] = $s;
+						}
+					}
+				}
 				return array(
 					'status' => 200,
-					'json' => $resolvedModel->getSummaryMetrics(),
+					'json' => $resolvedModel->getSummaryMetrics($eventRefs),
 					'hmac_status' => 'VALID',
 				);
 			},

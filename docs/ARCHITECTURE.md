@@ -1,6 +1,8 @@
-# Arsitektur TiketSync
+# Arsitektur Karcisa (TiketSync)
 
-Dokumen ini menjelaskan arsitektur **Federated Multi-Service EAI** yang diterapkan TiketSync di atas **CodeIgniter `3.1.13`** dan **MySQL/MariaDB InnoDB**. Seluruh keputusan arsitektural utama juga terdokumentasi sebagai ADR di [`docs/adr/`](adr/).
+Dokumen ini menjelaskan arsitektur **Federated Multi-Service EAI** (*modular monolith* dengan batas layanan logis terisolasi) yang diterapkan Karcisa (judul resmi UAS: *TiketSync*) di atas **CodeIgniter `3.1.13`** dan **MySQL/MariaDB InnoDB**. Seluruh keputusan arsitektural utama juga terdokumentasi sebagai ADR di [`docs/adr/`](adr/).
+
+> **Catatan *trade-off* arsitektur:** Satu basis kode dan satu instance MySQL/MariaDB dipilih secara sadar agar paket `.zip` BOC dapat dijalankan *offline zero-config* di XAMPP/Laragon tanpa Docker, Redis, atau orkestrator container, sambil tetap membuktikan pemisahan domain (`core_*`, `syncpay_*`, `gate_*`, `eai_*`), tanda tangan `HMAC-SHA256`, idempotensi webhook, dan *transactional outbox*.
 
 ## 1. Gambaran Umum Layanan
 
@@ -41,7 +43,8 @@ Seluruh dependensi lintas layanan maupun kanal eksternal dibungkus antarmuka di 
 - `PureSvgQr.php` — Encoder QR ISO/IEC 18004 berbasis SVG murni dalam PHP (tanpa `ext-gd` maupun `imagick`).
 - `GateCheckInModule.php` — Verifikasi token `TS1`, pembatasan `event_ref`, penguncian atomik `UPDATE ... WHERE status='ISSUED'`, pencatatan `gate_scan_audits`, serta proses `void`.
 - `OutboxDispatcherModule.php` — Dispatcher antrean outbox dengan *atomic row leasing* (`locked_until` + `claim_token`, default lease `30` detik) dan backoff retry `10s → 30s → 120s` (maksimal `3` percobaan).
-- `EaiTelemetryModule.php` — Pencatat *integration hop* ke `eai_wire_logs` dengan redaksi kunci sensitif (`qr_token`, `secret`, `password`, `signature`, `authorization`, `k`) serta masking email dan nomor telepon.
+- `EaiTelemetryModule.php` — Pencatat *integration hop* ke `eai_wire_logs` dengan redaksi kunci sensitif (`qr_token`, `secret`, `password`, `signature`, `authorization`, `charge_id`, `k`) serta masking email, nomor telepon, dan nama pembeli.
+- `RateLimiter.php` — Pembatas laju *sliding window* berbasis file (`application/cache/ratelimit_*.json`) dengan `flock()`, GC probabilistik, dan trust header proxy Cloudflare opsional (`TRUST_CF_HEADERS=1`).
 
 ## 3. Konsistensi Konkurensi & Global Lock Order
 

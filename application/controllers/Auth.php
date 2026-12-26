@@ -63,10 +63,13 @@ class Auth extends MY_Controller
 			$password = (string) $this->input->post('password', false);
 
 			$user = ($username !== '') ? $this->coreModel->getStaffByUsername($username) : null;
+			// Fixed cost=10 dummy hash for constant-time check on unknown/inactive usernames.
+			$dummyHash = '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
+			$hashToCheck = (is_array($user) && is_string($user['password_hash'] ?? null)) ? (string) $user['password_hash'] : $dummyHash;
+			$pwMatches = password_verify($password, $hashToCheck);
 			$isValid = is_array($user)
 				&& (int) ($user['is_active'] ?? 0) === 1
-				&& is_string($user['password_hash'] ?? null)
-				&& password_verify($password, (string) $user['password_hash']);
+				&& $pwMatches;
 
 			if ($isValid)
 			{

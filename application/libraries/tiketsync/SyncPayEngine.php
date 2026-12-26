@@ -795,13 +795,40 @@ class SyncPayEngine
 		}
 		if ($url[0] === '/')
 		{
-			return true;
+			return strlen($url) === 1 || $url[1] !== '/';
 		}
-		if (preg_match('#^https?://#i', $url) !== 1)
+		if (preg_match('#^https?://#i', $url) !== 1 || filter_var($url, FILTER_VALIDATE_URL) === false)
 		{
 			return false;
 		}
-		return filter_var($url, FILTER_VALIDATE_URL) !== false;
+		// Prevent SSRF / signed-webhook exfiltration: allow only loopback, configured base origins, or current request host
+		$targetHost = strtolower((string) parse_url($url, PHP_URL_HOST));
+		if ($targetHost === '')
+		{
+			return false;
+		}
+		$allowed = array('127.0.0.1', 'localhost', '::1');
+		foreach (array('INTERNAL_BASE_URL', 'APP_BASE_URL') as $cfgKey)
+		{
+			$cfgVal = function_exists('tiketsync_config') ? trim((string) tiketsync_config($cfgKey, '')) : '';
+			if ($cfgVal !== '')
+			{
+				$h = strtolower((string) parse_url($cfgVal, PHP_URL_HOST));
+				if ($h !== '')
+				{
+					$allowed[] = $h;
+				}
+			}
+		}
+		if ( ! empty($_SERVER['HTTP_HOST']))
+		{
+			$reqHost = strtolower(trim((string) preg_replace('/:\d+$/', '', (string) $_SERVER['HTTP_HOST'])));
+			if ($reqHost !== '')
+			{
+				$allowed[] = trim($reqHost, '[]');
+			}
+		}
+		return in_array(trim($targetHost, '[]'), $allowed, true);
 	}
 
 	/**

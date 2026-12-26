@@ -28,7 +28,7 @@ $renderContent = function () use ($heldVal, $soldVal, $checkedInVal) {
 		<div class="mc-page-head">
 			<div>
 				<h1 class="page-title">Monitor EAI langsung</h1>
-				<p class="page-lead">Aliran telemetri antarlayanan TiketSync yang disamarkan dari data pribadi dan token rahasia. Halaman ini bersifat baca saja.</p>
+				<p class="page-lead">Aliran telemetri antarlayanan Karcisa (TiketSync) yang disamarkan dari data pribadi dan token rahasia. Halaman ini bersifat baca saja.</p>
 			</div>
 			<div class="mc-head-actions">
 				<span class="mc-xray-status" aria-live="polite">

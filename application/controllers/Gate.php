@@ -161,7 +161,29 @@ class Gate extends MY_Controller
 		$limitRaw = (int) $this->input->get('limit', true);
 		$limit = ($limitRaw > 0) ? min(200, $limitRaw) : 50;
 		$orderCode = trim((string) $this->input->get('order_code', true));
+		$ticketPublicId = strtolower(trim((string) $this->input->get('ticket_public_id', true)));
+		$rawRefs = trim((string) $this->input->get('event_refs', true));
+		$eventRefs = null;
+		if ($rawRefs !== '')
+		{
+			$eventRefs = array();
+			foreach (explode(',', $rawRefs) as $slugPart)
+			{
+				$s = trim($slugPart);
+				if ($s !== '' && preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/', $s) === 1)
+				{
+					$eventRefs[] = $s;
+				}
+			}
+		}
+
 		if ($orderCode !== '' && preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) !== 1)
+		{
+			$this->output->set_header('X-Hmac-Status: VALID');
+			$this->jsonResponse(200, array('tickets' => array()));
+			return;
+		}
+		if ($ticketPublicId !== '' && preg_match('/^[a-f0-9]{32}$/', $ticketPublicId) !== 1)
 		{
 			$this->output->set_header('X-Hmac-Status: VALID');
 			$this->jsonResponse(200, array('tickets' => array()));
@@ -170,7 +192,7 @@ class Gate extends MY_Controller
 
 		$this->output->set_header('X-Hmac-Status: VALID');
 		$this->jsonResponse(200, array(
-			'tickets' => $this->gateModel->listTickets($limit, $orderCode),
+			'tickets' => $this->gateModel->listTickets($limit, $orderCode, $eventRefs, $ticketPublicId),
 		));
 	}
 
@@ -271,8 +293,23 @@ class Gate extends MY_Controller
 			return;
 		}
 
+		$rawRefs = trim((string) $this->input->get('event_refs', true));
+		$eventRefs = null;
+		if ($rawRefs !== '')
+		{
+			$eventRefs = array();
+			foreach (explode(',', $rawRefs) as $slugPart)
+			{
+				$s = trim($slugPart);
+				if ($s !== '' && preg_match('/^[a-z0-9][a-z0-9-]{0,63}$/', $s) === 1)
+				{
+					$eventRefs[] = $s;
+				}
+			}
+		}
+
 		$this->output->set_header('X-Hmac-Status: VALID');
-		$this->jsonResponse(200, $this->gateModel->getSummaryMetrics());
+		$this->jsonResponse(200, $this->gateModel->getSummaryMetrics($eventRefs));
 	}
 
 	/**
@@ -327,20 +364,39 @@ class Gate extends MY_Controller
 	public function scanner(): void
 	{
 		$staff = $this->requireStaff(array('GATE', 'ORGANIZER', 'ADMIN'));
-		$orgId = ($staff['role'] !== 'ADMIN' && ! empty($staff['organizer_id'])) ? (int) $staff['organizer_id'] : null;
+		$isScoped = ($staff['role'] !== 'ADMIN' && ! empty($staff['organizer_id']));
+		if ($staff['role'] === 'ORGANIZER' && empty($staff['organizer_id']))
+		{
+			show_error('Akun penyelenggara belum terhubung ke profil penyelenggara.', 403, 'Akses Ditolak');
+			return;
+		}
+		$orgId = $isScoped ? (int) $staff['organizer_id'] : null;
 		$eventsPath = ($orgId !== null) ? ('/api/internal/events?organizer_id=' . $orgId) : '/api/internal/events';
 
 		$events = array();
+		$allowedSlugs = null;
 		$resp = $this->httpClient->request('GATE', 'CORE', 'GET', $eventsPath, array(), array('log_telemetry' => false));
 		if ((int) ($resp['status'] ?? 0) === 200 && isset($resp['json']['events']) && is_array($resp['json']['events']))
 		{
 			$events = $resp['json']['events'];
+			if ($isScoped)
+			{
+				$allowedSlugs = array();
+				foreach ($events as $ev)
+				{
+					$allowedSlugs[] = (string) ($ev['slug'] ?? '');
+				}
+			}
+		}
+		elseif ($isScoped)
+		{
+			$allowedSlugs = array();
 		}
 
 		$this->load->view('gate/scanner', array(
 			'staff' => $staff,
 			'events' => $events,
-			'audits' => $this->gateModel->getRecentScanAudits(20),
+			'audits' => $this->gateModel->getRecentScanAudits(20, $allowedSlugs),
 			'csrf_name' => $this->security->get_csrf_token_name(),
 			'csrf_hash' => $this->security->get_csrf_hash(),
 		));
@@ -356,6 +412,12 @@ class Gate extends MY_Controller
 		if (strtoupper((string) $this->input->method(true)) !== 'POST')
 		{
 			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		if ($staff['role'] === 'ORGANIZER' && empty($staff['organizer_id']))
+		{
+			$this->jsonResponse(403, array('ok' => false, 'verdict' => 'WRONG_EVENT', 'error' => 'organizer_unassigned'));
 			return;
 		}
 
@@ -492,7 +554,12 @@ class Gate extends MY_Controller
 	private function currentPathAndQuery(): string
 	{
 		$path = '/' . ltrim((string) uri_string(), '/');
-		$qs = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
+		$rawUri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+		$qs = ($rawUri !== '') ? (string) (parse_url($rawUri, PHP_URL_QUERY) ?? '') : '';
+		if ($qs === '' && isset($_SERVER['QUERY_STRING']))
+		{
+			$qs = (string) $_SERVER['QUERY_STRING'];
+		}
 		return HmacSigner::normalizePathAndQuery($qs !== '' ? ($path . '?' . $qs) : $path);
 	}
 }

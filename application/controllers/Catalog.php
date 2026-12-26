@@ -177,12 +177,12 @@ class Catalog extends MY_Controller
 		$orderCode = (string) $order['order_code'];
 		$accessToken = (string) $result['access_token'];
 
-		// HttpOnly; SameSite=Lax cookie authorizing /order/{code}, /status, and /reconcile
+		// HttpOnly; SameSite=Lax cookie authorizing /order/{code}, /status, and /reconcile (30 days)
 		setcookie(
 			'ts_order_' . $orderCode,
 			$accessToken,
 			array(
-				'expires' => time() + 86400,
+				'expires' => time() + (86400 * 30),
 				'path' => '/',
 				'secure' => is_https_request($_SERVER),
 				'httponly' => true,
@@ -221,7 +221,7 @@ class Catalog extends MY_Controller
 
 		if ($trimmed[0] === '/')
 		{
-			return base_url(ltrim($trimmed, '/'));
+			return (strlen($trimmed) === 1 || $trimmed[1] !== '/') ? base_url(ltrim($trimmed, '/')) : $fallback;
 		}
 
 		$parts = parse_url($trimmed);
@@ -259,6 +259,8 @@ class Catalog extends MY_Controller
 				return 'Tier tiket tidak ditemukan.';
 			case 'event_not_published':
 				return 'Acara ini tidak sedang dibuka untuk pemesanan.';
+			case 'organizer_inactive':
+				return 'Penyelenggara acara ini sedang dinonaktifkan oleh administrator.';
 			case 'order_no_longer_held':
 				return 'Waktu tahan kuota telah berakhir sebelum tagihan selesai dibuat. Silakan ulangi pemesanan.';
 			default:

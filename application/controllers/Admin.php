@@ -44,13 +44,22 @@ class Admin extends MY_Controller
 			return;
 		}
 
-		$ticketsLimit = ($scopeOrgId !== null) ? 200 : 50;
-		$gateSummaryResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/summary', array(), array('log_telemetry' => false));
-		$ticketsResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/tickets?limit=' . $ticketsLimit, array(), array('log_telemetry' => false));
+		$allowedSlugs = array();
+		$eventRefsQuery = '';
+		if ($scopeOrgId !== null)
+		{
+			foreach ($this->coreModel->getAllEventsWithTiers($scopeOrgId) as $ev)
+			{
+				$allowedSlugs[] = (string) $ev['slug'];
+			}
+			$eventRefsQuery = implode(',', $allowedSlugs);
+		}
 
 		$apiErrors = array();
 		if ($scopeOrgId === null)
 		{
+			$gateSummaryResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/summary', array(), array('log_telemetry' => false));
+			$ticketsResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/tickets?limit=50', array(), array('log_telemetry' => false));
 			$coreSummaryResp = $this->httpClient->request('CORE', 'CORE', 'GET', '/api/internal/summary', array(), array('log_telemetry' => false));
 			if ((int) ($coreSummaryResp['status'] ?? 0) !== 200)
 			{
@@ -61,6 +70,17 @@ class Admin extends MY_Controller
 		else
 		{
 			$coreSummary = $this->coreModel->getSummaryMetrics($scopeOrgId);
+			if (count($allowedSlugs) > 0)
+			{
+				$encodedRefs = rawurlencode($eventRefsQuery);
+				$gateSummaryResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/summary?event_refs=' . $encodedRefs, array(), array('log_telemetry' => false));
+				$ticketsResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/tickets?limit=50&event_refs=' . $encodedRefs, array(), array('log_telemetry' => false));
+			}
+			else
+			{
+				$gateSummaryResp = array('status' => 200, 'json' => array('issued_tickets' => 0, 'checked_in_tickets' => 0, 'voided_tickets' => 0, 'outbox_failed' => 0));
+				$ticketsResp = array('status' => 200, 'json' => array('tickets' => array()));
+			}
 		}
 
 		if ((int) ($gateSummaryResp['status'] ?? 0) !== 200)
@@ -74,40 +94,9 @@ class Admin extends MY_Controller
 
 		$gateSummary = (is_array($gateSummaryResp['json'] ?? null)) ? $gateSummaryResp['json'] : array();
 		$tickets = (is_array($ticketsResp['json']['tickets'] ?? null)) ? $ticketsResp['json']['tickets'] : array();
-
-		$allowedSlugs = array();
 		if ($scopeOrgId !== null)
 		{
-			foreach ($this->coreModel->getAllEventsWithTiers($scopeOrgId) as $ev)
-			{
-				$allowedSlugs[] = (string) $ev['slug'];
-			}
-			$filteredTickets = array();
-			$issuedCount = 0;
-			$checkedInCount = 0;
-			foreach ($tickets as $t)
-			{
-				if (in_array((string) ($t['event_ref'] ?? ''), $allowedSlugs, true))
-				{
-					$filteredTickets[] = $t;
-					$st = (string) ($t['status'] ?? '');
-					if ($st === 'ISSUED')
-					{
-						$issuedCount++;
-					}
-					elseif ($st === 'CHECKED_IN')
-					{
-						$issuedCount++;
-						$checkedInCount++;
-					}
-				}
-			}
-			$tickets = array_slice($filteredTickets, 0, 50);
-			$gateSummary = array(
-				'issued_tickets' => $issuedCount,
-				'checked_in_tickets' => $checkedInCount,
-				'outbox_failed' => 0,
-			);
+			$gateSummary['outbox_failed'] = 0;
 		}
 
 		$feePercent = (float) tiketsync_config('PLATFORM_FEE_PERCENT', 5);
@@ -248,13 +237,22 @@ class Admin extends MY_Controller
 		{
 			$bannerTheme = 'cobalt';
 		}
-		if ( ! in_array($status, array('PENDING_REVIEW', 'DRAFT', 'PUBLISHED', 'REJECTED', 'CLOSED'), true))
+		if ($status === '')
 		{
 			$status = 'PUBLISHED';
 		}
+		elseif ( ! in_array($status, array('PENDING_REVIEW', 'DRAFT', 'PUBLISHED', 'REJECTED', 'CLOSED'), true))
+		{
+			$this->respondCrudError(422, 'Status acara tidak valid.', 'admin/events');
+			return;
+		}
+
+		$textLen = function (string $s): int {
+			return function_exists('mb_strlen') ? mb_strlen($s, 'UTF-8') : strlen($s);
+		};
 
 		$eventDate = $this->normalizeDatetime($rawDate);
-		if (strlen($title) < 3 || strlen($title) > 160)
+		if ($textLen($title) < 3 || $textLen($title) > 160)
 		{
 			$this->respondCrudError(422, 'Judul acara wajib diisi antara 3 sampai 160 karakter.', 'admin/events');
 			return;
@@ -264,7 +262,7 @@ class Admin extends MY_Controller
 			$this->respondCrudError(422, 'Slug acara hanya boleh berisi huruf kecil, angka, dan tanda hubung.', 'admin/events');
 			return;
 		}
-		if ($venue === '' || strlen($venue) > 160)
+		if ($venue === '' || $textLen($venue) > 160)
 		{
 			$this->respondCrudError(422, 'Lokasi acara wajib diisi.', 'admin/events');
 			return;
@@ -289,14 +287,14 @@ class Admin extends MY_Controller
 
 		if ($hasInitialTier)
 		{
-			if (strlen($tierName) < 2 || strlen($tierName) > 80)
+			if ($textLen($tierName) < 2 || $textLen($tierName) > 80)
 			{
 				$this->respondCrudError(422, 'Nama kategori awal harus antara 2 sampai 80 karakter.', 'admin/events');
 				return;
 			}
-			if ($tierPrice <= 0 || $tierQuota < 1)
+			if ($tierPrice <= 0 || $tierPrice > 100000000 || $tierQuota < 1 || $tierQuota > 100000)
 			{
-				$this->respondCrudError(422, 'Harga kategori awal minimal Rp 1 dan kuota minimal 1.', 'admin/events');
+				$this->respondCrudError(422, 'Harga kategori awal Rp 1 sampai Rp 100.000.000 dan kuota 1 sampai 100.000.', 'admin/events');
 				return;
 			}
 		}
@@ -395,6 +393,17 @@ class Admin extends MY_Controller
 				$this->respondCrudError(403, 'Hanya administrator platform yang dapat menyetujui atau menolak penayangan acara.', 'admin/events');
 				return;
 			}
+			$currentStatus = (string) ($event['status'] ?? '');
+			$allowedOrgTransitions = array(
+				'DRAFT' => array('PENDING_REVIEW', 'DRAFT'),
+				'REJECTED' => array('PENDING_REVIEW', 'DRAFT'),
+				'PENDING_REVIEW' => array('DRAFT', 'PENDING_REVIEW'),
+			);
+			if ( ! isset($allowedOrgTransitions[$currentStatus]) || ! in_array($status, $allowedOrgTransitions[$currentStatus], true))
+			{
+				$this->respondCrudError(403, 'Acara yang sudah tayang atau ditutup hanya dapat diubah oleh administrator platform.', 'admin/events');
+				return;
+			}
 		}
 		if ( ! in_array($status, array('PENDING_REVIEW', 'DRAFT', 'PUBLISHED', 'REJECTED', 'CLOSED'), true))
 		{
@@ -457,24 +466,33 @@ class Admin extends MY_Controller
 			$this->respondCrudError(404, 'Acara untuk kategori tiket tidak ditemukan.', 'admin/events');
 			return;
 		}
-		if ($staff['role'] === 'ORGANIZER' && ($scopeOrgId === null || (int) ($event['organizer_id'] ?? 0) !== $scopeOrgId))
+		if ($staff['role'] === 'ORGANIZER')
 		{
-			$this->respondCrudError(403, 'Anda tidak memiliki izin menambah kategori pada acara penyelenggara lain.', 'admin/events');
-			return;
+			if ($scopeOrgId === null || (int) ($event['organizer_id'] ?? 0) !== $scopeOrgId)
+			{
+				$this->respondCrudError(403, 'Anda tidak memiliki izin menambah kategori pada acara penyelenggara lain.', 'admin/events');
+				return;
+			}
+			if ( ! in_array((string) ($event['status'] ?? ''), array('DRAFT', 'PENDING_REVIEW'), true))
+			{
+				$this->respondCrudError(403, 'Kategori tiket hanya dapat ditambahkan saat acara berstatus DRAFT atau PENDING_REVIEW.', 'admin/events');
+				return;
+			}
 		}
-		if (strlen($name) < 2 || strlen($name) > 80)
+		$nameLen = function_exists('mb_strlen') ? mb_strlen($name, 'UTF-8') : strlen($name);
+		if ($nameLen < 2 || $nameLen > 80)
 		{
 			$this->respondCrudError(422, 'Nama kategori wajib antara 2 sampai 80 karakter.', 'admin/events');
 			return;
 		}
-		if ($priceIdr <= 0)
+		if ($priceIdr <= 0 || $priceIdr > 100000000)
 		{
-			$this->respondCrudError(422, 'Harga tiket harus lebih dari Rp 0 (minimal Rp 1).', 'admin/events');
+			$this->respondCrudError(422, 'Harga tiket harus antara Rp 1 sampai Rp 100.000.000.', 'admin/events');
 			return;
 		}
-		if ($totalQuota < 1)
+		if ($totalQuota < 1 || $totalQuota > 100000)
 		{
-			$this->respondCrudError(422, 'Kuota total minimal 1 tiket.', 'admin/events');
+			$this->respondCrudError(422, 'Kuota total harus antara 1 sampai 100.000 tiket.', 'admin/events');
 			return;
 		}
 
@@ -529,7 +547,14 @@ class Admin extends MY_Controller
 			{
 				$allowedSlugs[] = (string) $ev['slug'];
 			}
-			$ticketsResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/tickets?limit=200', array(), array('log_telemetry' => false));
+			$ticketsResp = $this->httpClient->request(
+				'CORE',
+				'GATE',
+				'GET',
+				'/gate/api/v1/tickets?ticket_public_id=' . rawurlencode($cleanId) . '&limit=1',
+				array(),
+				array('log_telemetry' => false)
+			);
 			$ticketEventRef = null;
 			if ((int) ($ticketsResp['status'] ?? 0) === 200 && is_array($ticketsResp['json']['tickets'] ?? null))
 			{
@@ -797,6 +822,11 @@ class Admin extends MY_Controller
 			$this->respondCrudError(422, 'Kata sandi minimal 8 karakter.', 'admin/organizers');
 			return;
 		}
+		if (strlen($password) > 72)
+		{
+			$this->respondCrudError(422, 'Kata sandi maksimal 72 byte.', 'admin/organizers');
+			return;
+		}
 		if ( ! in_array($role, array('ADMIN', 'ORGANIZER', 'GATE'), true))
 		{
 			$this->respondCrudError(422, 'Peran akun tidak valid.', 'admin/organizers');
@@ -883,7 +913,17 @@ class Admin extends MY_Controller
 		{
 			$clean .= ':00';
 		}
-		if (preg_match('/^\d{4}-\d{2}-\d{2}\s\d{2}:\d{2}:\d{2}$/', $clean) !== 1)
+		if (preg_match('/^(\d{4})-(\d{2})-(\d{2})\s(\d{2}):(\d{2}):(\d{2})$/', $clean, $m) !== 1)
+		{
+			return null;
+		}
+		$year = (int) $m[1];
+		$month = (int) $m[2];
+		$day = (int) $m[3];
+		$hour = (int) $m[4];
+		$minute = (int) $m[5];
+		$second = (int) $m[6];
+		if ( ! checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59)
 		{
 			return null;
 		}

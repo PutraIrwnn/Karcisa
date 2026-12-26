@@ -344,6 +344,8 @@ while (microtime(true) < $vpsDeadline)
 }
 if ($vpsPort > 0)
 {
+	$prevAppBaseUrl = getenv('APP_BASE_URL');
+	putenv('APP_BASE_URL=https://tiket.example.com');
 	$vpsClient = new InternalHttpClient($telemetry, $kernel, array(
 		'base_url' => 'http://127.0.0.1:' . $vpsPort,
 		'transport' => 'curl',
@@ -351,6 +353,17 @@ if ($vpsPort > 0)
 		'server' => array(),
 	));
 	$vpsEngine = new SyncPayEngine($syncpayModel, $vpsClient, $webhookSecret, array('hold_ttl_minutes' => 10));
+
+	$ssrfBlocked = $vpsEngine->createOrGetCharge(array(
+		'external_order_code' => 'ORD-20270120-SSRF0001',
+		'amount_idr' => 60000,
+		'channel' => 'QRIS',
+		'callback_url' => 'https://attacker.invalid/webhook',
+		'return_url' => 'https://tiket.example.com/order/ORD-20270120-SSRF0001',
+		'expires_at' => $expiresFuture,
+	), 'corr-sp-ssrf');
+	ts_assert($ssrfBlocked['ok'] === false && (int) $ssrfBlocked['http_status'] === 422, 'SSRF guard rejects untrusted callback_url host with 422');
+
 	$vpsChargeRes = $vpsEngine->createOrGetCharge(array(
 		'external_order_code' => 'ORD-20270120-VPS00001',
 		'amount_idr' => 60000,
@@ -360,6 +373,14 @@ if ($vpsPort > 0)
 		'expires_at' => $expiresFuture,
 	), 'corr-sp-vps');
 	$vpsConfirm = $vpsEngine->confirmCharge((string) $vpsChargeRes['charge']['charge_id'], 'PAID', 'corr-sp-vps');
+	if ($prevAppBaseUrl === false)
+	{
+		putenv('APP_BASE_URL');
+	}
+	else
+	{
+		putenv('APP_BASE_URL=' . $prevAppBaseUrl);
+	}
 	$vpsCaptured = is_file($vpsReqFile) ? (string) file_get_contents($vpsReqFile) : '';
 	ts_assert(
 		$vpsConfirm['ok'] === true

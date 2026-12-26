@@ -171,34 +171,61 @@ class Gate_model extends TiketSync_Gate_model_base
 	}
 
 	/**
-	 * List recent gate_tickets (newest first), optionally filtered by order_code.
+	 * List recent gate_tickets (newest first), optionally filtered by order_code, event_refs, or ticket_public_id.
+	 *
+	 * @param array<int,string>|null $eventRefs
 	 */
-	public function listTickets(int $limit = 50, string $orderCode = ''): array
+	public function listTickets(int $limit = 50, string $orderCode = '', ?array $eventRefs = null, string $ticketPublicId = ''): array
 	{
 		$mysqli = $this->getMysqli();
 		$limit = max(1, min(200, $limit));
 		$cleanOrder = trim($orderCode);
+		$cleanTid = strtolower(trim($ticketPublicId));
+		$where = array();
+		$types = '';
+		$params = array();
 
 		if ($cleanOrder !== '')
 		{
-			$sql = $this->ticketSelectSql('WHERE `order_code` = ? ORDER BY `ticket_index` ASC LIMIT ?');
-			$stmt = $mysqli->prepare($sql);
-			if ($stmt === false)
-			{
-				throw new RuntimeException('Failed preparing filtered ticket list query: ' . $mysqli->error);
-			}
-			$stmt->bind_param('si', $cleanOrder, $limit);
+			$where[] = '`order_code` = ?';
+			$types .= 's';
+			$params[] = $cleanOrder;
 		}
-		else
+		if ($cleanTid !== '')
 		{
-			$sql = $this->ticketSelectSql('ORDER BY `id` DESC LIMIT ?');
-			$stmt = $mysqli->prepare($sql);
-			if ($stmt === false)
-			{
-				throw new RuntimeException('Failed preparing ticket list query: ' . $mysqli->error);
-			}
-			$stmt->bind_param('i', $limit);
+			$where[] = '`ticket_public_id` = ?';
+			$types .= 's';
+			$params[] = $cleanTid;
 		}
+		if ($eventRefs !== null)
+		{
+			$cleanRefs = array_values(array_filter(array_map('trim', $eventRefs), function ($s) {
+				return $s !== '';
+			}));
+			if (count($cleanRefs) === 0)
+			{
+				return array();
+			}
+			$where[] = '`event_ref` IN (' . implode(',', array_fill(0, count($cleanRefs), '?')) . ')';
+			$types .= str_repeat('s', count($cleanRefs));
+			foreach ($cleanRefs as $ref)
+			{
+				$params[] = $ref;
+			}
+		}
+
+		$orderClause = ($cleanOrder !== '') ? 'ORDER BY `ticket_index` ASC' : 'ORDER BY `id` DESC';
+		$whereSql = count($where) > 0 ? ('WHERE ' . implode(' AND ', $where) . ' ') : '';
+		$sql = $this->ticketSelectSql($whereSql . $orderClause . ' LIMIT ?');
+		$types .= 'i';
+		$params[] = $limit;
+
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing ticket list query: ' . $mysqli->error);
+		}
+		$stmt->bind_param($types, ...$params);
 
 		$rows = $this->fetchTicketRows($stmt);
 		$stmt->close();
@@ -533,19 +560,45 @@ class Gate_model extends TiketSync_Gate_model_base
 		return $insertId;
 	}
 
-	public function getRecentScanAudits(int $limit = 30): array
+	/**
+	 * @param array<int,string>|null $eventRefs
+	 */
+	public function getRecentScanAudits(int $limit = 30, ?array $eventRefs = null): array
 	{
 		$mysqli = $this->getMysqli();
 		$limit = max(1, min(200, $limit));
+		$whereSql = '';
+		$types = '';
+		$params = array();
+
+		if ($eventRefs !== null)
+		{
+			$cleanRefs = array_values(array_filter(array_map('trim', $eventRefs), function ($s) {
+				return $s !== '';
+			}));
+			if (count($cleanRefs) === 0)
+			{
+				return array();
+			}
+			$whereSql = 'WHERE `event_ref_selected` IN (' . implode(',', array_fill(0, count($cleanRefs), '?')) . ') ';
+			$types .= str_repeat('s', count($cleanRefs));
+			foreach ($cleanRefs as $ref)
+			{
+				$params[] = $ref;
+			}
+		}
+
 		$sql = 'SELECT `id`, `ticket_public_id`, `event_ref_selected`, `event_ref_actual`, `verdict`, '
 			. '`staff_id`, `correlation_id`, `message`, `scanned_at` '
-			. 'FROM `gate_scan_audits` ORDER BY `id` DESC LIMIT ?';
+			. 'FROM `gate_scan_audits` ' . $whereSql . 'ORDER BY `id` DESC LIMIT ?';
+		$types .= 'i';
+		$params[] = $limit;
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
 			throw new RuntimeException('Failed preparing scan audits query: ' . $mysqli->error);
 		}
-		$stmt->bind_param('i', $limit);
+		$stmt->bind_param($types, ...$params);
 		if ( ! $stmt->execute())
 		{
 			$err = $stmt->error;
@@ -586,8 +639,11 @@ class Gate_model extends TiketSync_Gate_model_base
 
 	/**
 	 * Aggregate KPI counts exclusively from gate_* tables.
+	 * Optional $eventRefs scopes ticket/scan metrics strictly to those event slugs.
+	 *
+	 * @param array<int,string>|null $eventRefs
 	 */
-	public function getSummaryMetrics(): array
+	public function getSummaryMetrics(?array $eventRefs = null): array
 	{
 		$mysqli = $this->getMysqli();
 		$metrics = array(
@@ -603,6 +659,42 @@ class Gate_model extends TiketSync_Gate_model_base
 			'scans_valid' => 0,
 			'scans_rejected' => 0,
 		);
+
+		$cleanRefs = null;
+		if ($eventRefs !== null)
+		{
+			$cleanRefs = array_values(array_filter(array_map('trim', $eventRefs), function ($s) {
+				return $s !== '';
+			}));
+			if (count($cleanRefs) === 0)
+			{
+				return $metrics;
+			}
+			$ph = implode(',', array_fill(0, count($cleanRefs), '?'));
+			$types = str_repeat('s', count($cleanRefs));
+			$stmt = $mysqli->prepare("SELECT `status`, COUNT(*) FROM `gate_tickets` WHERE `event_ref` IN ({$ph}) GROUP BY `status`");
+			if ($stmt !== false)
+			{
+				$stmt->bind_param($types, ...$cleanRefs);
+				if ($stmt->execute())
+				{
+					$stmt->store_result();
+					$st = '';
+					$cnt = 0;
+					$stmt->bind_result($st, $cnt);
+					while ($stmt->fetch())
+					{
+						$c = (int) $cnt;
+						$metrics['issued_tickets'] += $c;
+						if ($st === 'ISSUED') { $metrics['active_tickets'] = $c; }
+						elseif ($st === 'CHECKED_IN') { $metrics['checked_in_tickets'] = $c; }
+						elseif ($st === 'VOIDED') { $metrics['voided_tickets'] = $c; }
+					}
+				}
+				$stmt->close();
+			}
+			return $metrics;
+		}
 
 		$res = $mysqli->query('SELECT `status`, COUNT(*) AS `cnt` FROM `gate_tickets` GROUP BY `status`');
 		if ($res)

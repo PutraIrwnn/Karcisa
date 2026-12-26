@@ -300,7 +300,7 @@ $this->load->view('layouts/stage_pass', array(
 		<section id="cara-pesan" class="flow-band" aria-labelledby="flow-heading">
 			<div class="flow-band-head">
 				<div>
-					<h2 id="flow-heading" class="flow-band-title">Cara pesan tiket di TiketSync</h2>
+					<h2 id="flow-heading" class="flow-band-title">Cara pesan tiket di Karcisa</h2>
 					<p class="flow-band-lead">Empat langkah praktis dari memilih kursi sampai masuk lokasi acara.</p>
 				</div>
 			</div>

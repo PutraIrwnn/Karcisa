@@ -37,13 +37,18 @@ jobs:
             exit 1
           fi
 
+          if ! git rev-parse -q --verify "refs/tags/$TAG" > /dev/null; then
+            echo "Tag $TAG does not exist" >&2
+            exit 1
+          fi
+
           # Read annotated tag message (line 1 = title, rest = Markdown body)
           TAG_MSG="$(git tag -l --format='%(contents)' "$TAG")"
           TITLE="$(printf '%s\n' "$TAG_MSG" | sed -n '1p' | sed 's/[[:space:]]*$//')"
           BODY="$(printf '%s\n' "$TAG_MSG" | sed '1d' | sed -e '/./,$!d')"
 
           if [ -z "$TITLE" ]; then
-            TITLE="TiketSync $TAG"
+            TITLE="Karcisa $TAG"
           fi
 
           GEN_NOTES=false
@@ -51,12 +56,18 @@ jobs:
             GEN_NOTES=true
           fi
 
+          IS_PRERELEASE=false
+          case "$TAG" in
+            *-rc*|*-beta*|*-alpha*) IS_PRERELEASE=true ;;
+          esac
+
           PAYLOAD="$(jq -n \
             --arg tag "$TAG" \
             --arg name "$TITLE" \
             --arg body "$BODY" \
             --argjson gen "$GEN_NOTES" \
-            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false, generate_release_notes: $gen}')"
+            --argjson pre "$IS_PRERELEASE" \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: $pre, generate_release_notes: $gen}')"
 
           HTTP_CODE="$(curl -sS -o /tmp/rel_existing.json -w '%{http_code}' \
             -H "Authorization: Bearer $GH_TOKEN" \
@@ -64,7 +75,11 @@ jobs:
             "https://api.github.com/repos/$REPO/releases/tags/$TAG")"
 
           if [ "$HTTP_CODE" = "200" ]; then
-            REL_ID="$(jq -r '.id' /tmp/rel_existing.json)"
+            REL_ID="$(jq -r '.id // empty' /tmp/rel_existing.json)"
+            if ! [[ "$REL_ID" =~ ^[0-9]+$ ]]; then
+              echo "Invalid release id returned for $TAG: $REL_ID" >&2
+              exit 1
+            fi
             curl -fsSL -X PATCH \
               -H "Authorization: Bearer $GH_TOKEN" \
               -H "Accept: application/vnd.github+json" \

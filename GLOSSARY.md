@@ -1,8 +1,18 @@
-# TiketSync
+# Karcisa (platform web TiketSync)
 
-Konteks bisnis TiketSync mencakup pemesanan tiket event dan konser secara otomatis mulai dari pengamanan kuota, konfirmasi pembayaran simulasi, penerbitan kode QR unik, pengiriman notifikasi e-tiket, hingga validasi kehadiran di pintu masuk. Dokumen ini menjadi acuan istilah resmi lintas layanan agar komunikasi bisnis, dokumentasi UAS, dan implementasi teknis tetap seragam.
+Konteks bisnis Karcisa (judul resmi UAS: *TiketSync*) mencakup pemesanan tiket event dan konser secara otomatis mulai dari pengamanan kuota, konfirmasi pembayaran simulasi, penerbitan kode QR unik, pengiriman notifikasi e-tiket, hingga validasi kehadiran di pintu masuk. Dokumen ini menjadi acuan istilah resmi lintas layanan agar komunikasi bisnis, dokumentasi UAS, dan implementasi teknis tetap seragam.
 
 ## Language
+
+### Peran & Organisasi (Core & Inventory)
+
+**Organizer**:
+Penyelenggara acara resmi (misalnya BEM atau HMTI) yang memiliki profil sendiri pada sistem, dibatasi hanya dapat melihat dan mengelola **Event**, kuota, pendapatan, dan pemindaian miliknya.
+_Avoid_: Vendor, EO bebas, partner, admin cabang
+
+**Event Review**:
+Proses kurasi wajib oleh Administrator platform sebelum **Event** pengajuan **Organizer** berubah dari `PENDING_REVIEW` menjadi `PUBLISHED` atau `REJECTED` (disertai catatan tinjauan).
+_Avoid_: Approval bebas, auto-publish, moderasi manual
 
 ### Pemesanan & Kuota (Core & Inventory)
 

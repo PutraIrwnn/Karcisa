@@ -62,17 +62,23 @@ class WhatsAppWebhookAdapter implements NotificationChannelSeam
 		}
 
 		$orderCode = (string) ($outboxRow['order_code'] ?? ($meta['order_code'] ?? ''));
-		$eventTitle = (string) ($meta['event_title'] ?? 'Acara TiketSync');
+		$eventTitle = (string) ($meta['event_title'] ?? 'Acara Karcisa');
 		$qty = (int) ($meta['qty'] ?? 1);
 		$baseUrl = isset($context['base_url'])
 			? rtrim((string) $context['base_url'], '/')
 			: (function_exists('detect_base_url') && isset($_SERVER['HTTP_HOST']) ? rtrim(detect_base_url($_SERVER), '/') : 'http://localhost');
 
+		$ticketUrl = $baseUrl . '/tiket-saya';
+		if (isset($context['access_token']) && is_string($context['access_token']) && $context['access_token'] !== '')
+		{
+			$ticketUrl = $baseUrl . '/order/' . rawurlencode($orderCode) . '?k=' . rawurlencode($context['access_token']);
+		}
+
 		$payload = array(
 			'to' => (string) ($outboxRow['recipient'] ?? ''),
-			'message' => 'TiketSync: ' . $qty . ' tiket untuk ' . $eventTitle . ' (' . $orderCode . ') telah terbit.',
+			'message' => 'Karcisa: ' . $qty . ' tiket untuk ' . $eventTitle . ' (' . $orderCode . ') telah terbit. Buka e-tiket Anda melalui tautan atau halaman Tiket saya menggunakan kode pesanan dan email.',
 			'order_code' => $orderCode,
-			'ticket_url' => $baseUrl . '/order/' . rawurlencode($orderCode),
+			'ticket_url' => $ticketUrl,
 			'correlation_id' => (string) ($outboxRow['correlation_id'] ?? ''),
 		);
 		$rawBody = (string) json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);

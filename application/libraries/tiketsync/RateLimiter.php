@@ -94,6 +94,12 @@ class RateLimiter
 		}
 		@fclose($fp);
 
+		// Probabilistic GC: remove stale buckets (>10 min old) on ~1% of hits to bound inodes
+		if (mt_rand(1, 100) === 1)
+		{
+			$this->gc(600);
+		}
+
 		return array(
 			'allowed' => $allowed,
 			'remaining' => $remaining,
@@ -102,33 +108,70 @@ class RateLimiter
 	}
 
 	/**
-	 * Reset a bucket (e.g. after successful login).
+	 * Reset a bucket safely using locked ftruncate (avoids unlink-under-flock inode race).
 	 */
 	public function clear(string $bucket, string $clientKey): void
 	{
 		$file = $this->storageDir . DIRECTORY_SEPARATOR . sha1($bucket . '|' . $clientKey) . '.json';
-		if (is_file($file))
+		if ( ! is_file($file))
 		{
-			@unlink($file);
+			return;
+		}
+		$fp = @fopen($file, 'c+');
+		if ($fp === false)
+		{
+			return;
+		}
+		if (@flock($fp, LOCK_EX))
+		{
+			ftruncate($fp, 0);
+			rewind($fp);
+			fwrite($fp, '[]');
+			fflush($fp);
+			@flock($fp, LOCK_UN);
+		}
+		@fclose($fp);
+	}
+
+	/**
+	 * Delete expired bucket files older than $maxAgeSeconds.
+	 */
+	private function gc(int $maxAgeSeconds): void
+	{
+		$cutoff = time() - max(60, $maxAgeSeconds);
+		$entries = @glob($this->storageDir . DIRECTORY_SEPARATOR . '*.json');
+		if ( ! is_array($entries))
+		{
+			return;
+		}
+		foreach ($entries as $path)
+		{
+			$mtime = @filemtime($path);
+			if ($mtime !== false && $mtime < $cutoff)
+			{
+				@unlink($path);
+			}
 		}
 	}
 
 	/**
-	 * Resolve client IP safely (supports Cloudflare Tunnel CF-Connecting-IP when behind proxy).
+	 * Resolve client IP safely. Only trusts CF-Connecting-IP / X-Real-IP when TRUST_CF_HEADERS=1
+	 * and REMOTE_ADDR is a local proxy (127.0.0.1 / ::1), validated as a real IP address.
 	 */
 	public static function clientIp(array $server): string
 	{
 		$remote = trim((string) ($server['REMOTE_ADDR'] ?? ''));
+		$trustProxy = function_exists('tiketsync_config') && (string) tiketsync_config('TRUST_CF_HEADERS', '0') === '1';
 		$isLocalProxy = in_array($remote, array('127.0.0.1', '::1'), true);
-		if ($isLocalProxy)
+		if ($trustProxy && $isLocalProxy)
 		{
-			if ( ! empty($server['HTTP_CF_CONNECTING_IP']))
+			foreach (array('HTTP_CF_CONNECTING_IP', 'HTTP_X_REAL_IP') as $hdr)
 			{
-				return trim((string) $server['HTTP_CF_CONNECTING_IP']);
-			}
-			if ( ! empty($server['HTTP_X_REAL_IP']))
-			{
-				return trim((string) $server['HTTP_X_REAL_IP']);
+				$candidate = trim((string) ($server[$hdr] ?? ''));
+				if ($candidate !== '' && filter_var($candidate, FILTER_VALIDATE_IP) !== false)
+				{
+					return $candidate;
+				}
 			}
 		}
 		return $remote !== '' ? $remote : 'unknown';

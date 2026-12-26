@@ -8,6 +8,7 @@ if ( ! class_exists('TiketSync_Eai_model_base', false))
 {
 	if (class_exists('CI_Model', false))
 	{
+		#[AllowDynamicProperties]
 		class TiketSync_Eai_model_base extends CI_Model {}
 	}
 	else
@@ -23,6 +24,7 @@ if ( ! class_exists('TiketSync_Eai_model_base', false))
  * Strict EAI observability model: ONLY accesses eai_wire_logs.
  * Works inside CodeIgniter 3 and directly in PHP CLI tests via optional mysqli injection.
  */
+#[AllowDynamicProperties]
 class Eai_model extends TiketSync_Eai_model_base
 {
 	/** @var mysqli|null */

@@ -1007,7 +1007,12 @@ class Core_model extends TiketSync_Core_model_base
 			{
 				$stmt->bind_param('i', $organizerId);
 			}
-			$stmt->execute();
+			if ( ! $stmt->execute())
+			{
+				$err = $stmt->error;
+				$stmt->close();
+				throw new RuntimeException('Failed executing events summary query: ' . $err);
+			}
 			$stmt->store_result();
 			$st = '';
 			$cnt = 0;
@@ -1035,7 +1040,12 @@ class Core_model extends TiketSync_Core_model_base
 			{
 				$stmt->bind_param('i', $organizerId);
 			}
-			$stmt->execute();
+			if ( ! $stmt->execute())
+			{
+				$err = $stmt->error;
+				$stmt->close();
+				throw new RuntimeException('Failed executing tiers summary query: ' . $err);
+			}
 			$stmt->store_result();
 			$tq = 0;
 			$hq = 0;
@@ -1061,7 +1071,12 @@ class Core_model extends TiketSync_Core_model_base
 			{
 				$stmt->bind_param('i', $organizerId);
 			}
-			$stmt->execute();
+			if ( ! $stmt->execute())
+			{
+				$err = $stmt->error;
+				$stmt->close();
+				throw new RuntimeException('Failed executing orders summary query: ' . $err);
+			}
 			$stmt->store_result();
 			$st = '';
 			$cnt = 0;
@@ -1133,7 +1148,12 @@ class Core_model extends TiketSync_Core_model_base
 			{
 				$stmtEv->bind_param('i', $organizerId);
 			}
-			$stmtEv->execute();
+			if ( ! $stmtEv->execute())
+			{
+				$err = $stmtEv->error;
+				$stmtEv->close();
+				throw new RuntimeException('Failed executing revenue events query: ' . $err);
+			}
 			$stmtEv->store_result();
 			$evId = 0;
 			$slug = '';
@@ -1181,7 +1201,12 @@ class Core_model extends TiketSync_Core_model_base
 			{
 				$stmtOrd->bind_param('i', $organizerId);
 			}
-			$stmtOrd->execute();
+			if ( ! $stmtOrd->execute())
+			{
+				$err = $stmtOrd->error;
+				$stmtOrd->close();
+				throw new RuntimeException('Failed executing revenue orders query: ' . $err);
+			}
 			$stmtOrd->store_result();
 			$oEvId = 0;
 			$paidCnt = 0;
@@ -1305,7 +1330,12 @@ class Core_model extends TiketSync_Core_model_base
 			throw new RuntimeException('Failed preparing organizer lookup: ' . $mysqli->error);
 		}
 		$stmt->bind_param('i', $organizerId);
-		$stmt->execute();
+		if ( ! $stmt->execute())
+		{
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed executing organizer lookup: ' . $err);
+		}
 		$stmt->store_result();
 		$id = 0;
 		$slug = '';

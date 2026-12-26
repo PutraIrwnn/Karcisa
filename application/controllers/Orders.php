@@ -99,7 +99,7 @@ class Orders extends MY_Controller
 						'ts_order_' . (string) $order['order_code'],
 						$token,
 						array(
-							'expires' => time() + 86400,
+							'expires' => time() + (86400 * 30),
 							'path' => '/',
 							'secure' => is_https_request($_SERVER),
 							'httponly' => true,
@@ -159,7 +159,7 @@ class Orders extends MY_Controller
 				'ts_order_' . $orderCode,
 				$queryToken,
 				array(
-					'expires' => time() + 86400,
+					'expires' => time() + (86400 * 30),
 					'path' => '/',
 					'secure' => is_https_request($_SERVER),
 					'httponly' => true,
@@ -206,6 +206,7 @@ class Orders extends MY_Controller
 	 */
 	public function status(string $orderCode = ''): void
 	{
+		@session_write_close();
 		if ( ! $this->isValidOrderCode($orderCode))
 		{
 			$this->jsonResponse(404, array('error' => 'order_not_found'));

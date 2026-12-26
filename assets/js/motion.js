@@ -80,8 +80,17 @@
 			field.appendChild(list);
 
 			var activeIdx = -1;
+			var blurTimer = null;
+
+			function cancelBlurClose() {
+				if (blurTimer !== null) {
+					window.clearTimeout(blurTimer);
+					blurTimer = null;
+				}
+			}
 
 			function closeList() {
+				cancelBlurClose();
 				list.hidden = true;
 				list.innerHTML = '';
 				activeIdx = -1;
@@ -145,19 +154,19 @@
 						ev.preventDefault();
 						applyValue(full);
 					});
-					btn.addEventListener('click', function (ev) {
-						ev.preventDefault();
-						applyValue(full);
-					});
 					list.appendChild(btn);
 				});
 				list.hidden = false;
 			}
 
 			input.addEventListener('input', renderSuggestions);
-			input.addEventListener('focus', renderSuggestions);
+			input.addEventListener('focus', function () {
+				cancelBlurClose();
+				renderSuggestions();
+			});
 			input.addEventListener('blur', function () {
-				window.setTimeout(closeList, 120);
+				cancelBlurClose();
+				blurTimer = window.setTimeout(closeList, 120);
 			});
 			input.addEventListener('keydown', function (ev) {
 				if (list.hidden) {
@@ -249,7 +258,7 @@
 	// 2. One-shot scroll reveal for catalog cards, saved tickets, and dashboard KPIs
 	function initScrollReveal() {
 		var targets = Array.prototype.slice.call(
-			document.querySelectorAll('.event-grid > .event-card, .my-ticket-card, .role-card, .mc-kpi')
+			document.querySelectorAll('.event-grid > .event-card, .my-ticket-card, .mc-kpi')
 		);
 		if (!targets.length) {
 			return;
@@ -326,10 +335,13 @@
 			});
 		}
 
-		var start = window.performance ? performance.now() : Date.now();
+		var start = null;
 		var duration = 1800;
 
 		function tick(now) {
+			if (start === null) {
+				start = now;
+			}
 			var elapsed = now - start;
 			ctx.clearRect(0, 0, canvas.width, canvas.height);
 
@@ -392,7 +404,7 @@
 
 			// Add subtle verified ink stamp for active PAID tickets
 			var topStub = card.querySelector('.ticket-stub-top');
-			var isIssued = card.textContent.indexOf('Siap dipindai') !== -1;
+			var isIssued = card.getAttribute('data-ticket-status') === 'ISSUED';
 			if (orderStatus === 'PAID' && isIssued && topStub && !topStub.querySelector('.ticket-stamp')) {
 				var stamp = document.createElement('span');
 				stamp.className = 'ticket-stamp';

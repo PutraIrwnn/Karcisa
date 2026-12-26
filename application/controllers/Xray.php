@@ -54,6 +54,10 @@ class Xray extends MY_Controller
 			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
 			return;
 		}
+		if (session_status() === PHP_SESSION_ACTIVE)
+		{
+			@session_write_close();
+		}
 
 		$afterId = max(0, (int) $this->input->get('after_id', true));
 		$rawRows = $this->telemetry->getRecentStream($afterId, 40);
@@ -96,13 +100,23 @@ class Xray extends MY_Controller
 
 	private function fetchAggregatedKpi(): array
 	{
+		$cacheFile = (defined('APPPATH') ? (APPPATH . 'cache') : sys_get_temp_dir()) . DIRECTORY_SEPARATOR . 'xray_kpi_cache.json';
+		if (ENVIRONMENT !== 'testing' && is_file($cacheFile) && (time() - (int) @filemtime($cacheFile)) < 2)
+		{
+			$cached = json_decode((string) @file_get_contents($cacheFile), true);
+			if (is_array($cached) && isset($cached['total_quota']))
+			{
+				return $cached;
+			}
+		}
+
 		$coreResp = $this->httpClient->request('CORE', 'CORE', 'GET', '/api/internal/summary', array(), array('log_telemetry' => false));
 		$gateResp = $this->httpClient->request('CORE', 'GATE', 'GET', '/gate/api/v1/summary', array(), array('log_telemetry' => false));
 
 		$core = ((int) ($coreResp['status'] ?? 0) === 200 && is_array($coreResp['json'] ?? null)) ? $coreResp['json'] : array();
 		$gate = ((int) ($gateResp['status'] ?? 0) === 200 && is_array($gateResp['json'] ?? null)) ? $gateResp['json'] : array();
 
-		return array(
+		$result = array(
 			'total_quota' => (int) ($core['total_quota'] ?? 0),
 			'held_quota' => (int) ($core['held_quota'] ?? 0),
 			'sold_quota' => (int) ($core['sold_quota'] ?? 0),
@@ -119,6 +133,12 @@ class Xray extends MY_Controller
 			'scans_valid' => (int) ($gate['scans_valid'] ?? 0),
 			'scans_rejected' => (int) ($gate['scans_rejected'] ?? 0),
 		);
+
+		if (ENVIRONMENT !== 'testing')
+		{
+			@file_put_contents($cacheFile, json_encode($result), LOCK_EX);
+		}
+		return $result;
 	}
 
 	/**

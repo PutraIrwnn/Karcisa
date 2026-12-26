@@ -1,6 +1,8 @@
 # Skema Basis Data
 
-Skema portabel TiketSync tersedia pada [`database/tiketsync.sql`](../database/tiketsync.sql).
+Skema portabel Karcisa (platform web TiketSync) tersedia pada [`database/tiketsync.sql`](../database/tiketsync.sql). Untuk basis data lama yang sudah terisi data, jalankan migrasi berurutan:
+1. [`database/migrations/2026_12_26_01_add_organizers.sql`](../database/migrations/2026_12_26_01_add_organizers.sql)
+2. [`database/migrations/2026_12_26_02_add_event_review.sql`](../database/migrations/2026_12_26_02_add_event_review.sql)
 
 ## Prinsip Portabilitas & Isolasi
 
@@ -147,14 +149,15 @@ erDiagram
     }
 ```
 
-## Ringkasan 11 Tabel
+## Ringkasan 12 Tabel
 
 ### 1. Core & Inventory (`core_*`)
 
 | Tabel | Unique Key | Foreign Key (Intra-Service) | Peran |
 |---|---|---|---|
-| `core_staff_users` | `username` | — | Akun staf (`ADMIN`, `GATE`) dengan hash `password_hash()` bcrypt |
-| `core_events` | `slug` | — | Master event/konser (`DRAFT`, `PUBLISHED`, `CLOSED`) |
+| `core_organizers` | `slug` | — | Profil penyelenggara acara resmi dengan kill-switch `is_active` |
+| `core_staff_users` | `username` | `organizer_id` → `core_organizers(id)` (nullable) | Akun staf (`ADMIN`, `ORGANIZER`, `GATE`) dengan hash `password_hash()` bcrypt |
+| `core_events` | `slug` | `organizer_id` → `core_organizers(id)` (nullable) | Master event/konser (`PENDING_REVIEW`, `DRAFT`, `PUBLISHED`, `REJECTED`, `CLOSED`) plus kolom kurasi (`permit_ref`, `review_note`, `reviewed_by`, `reviewed_at`) |
 | `core_ticket_tiers` | — | `event_id` → `core_events(id)` (`ON DELETE CASCADE`) | Harga & kuota (`total_quota`, `held_quota`, `sold_quota`) |
 | `core_orders` | `order_code` | `event_id` → `core_events(id)`, `tier_id` → `core_ticket_tiers(id)` | Transaksi tamu, `access_salt`, `payment_charge_id`, status & `hold_expires_at` |
 | `core_processed_webhooks` | `idempotency_key` | — | Ledger deduplikasi webhook agar pengiriman ulang tidak menggandakan e-tiket |
@@ -184,14 +187,18 @@ erDiagram
 
 ### Akun Staf Demo
 
-| Username | Role | Nama Lengkap | Password Demo |
-|---|---|---|---|
-| `admin` | `ADMIN` | Administrator TiketSync | `AdminExpo2027!` |
-| `gate` | `GATE` | Petugas Gate Expo | `GateExpo2027!` |
+| Username | Role | Penyelenggara | Nama Lengkap | Password Demo |
+|---|---|---|---|---|
+| `admin` | `ADMIN` | Platform (Global) | Administrator Karcisa | `AdminExpo2027!` |
+| `eo_bem` | `ORGANIZER` | BEM Fakultas | Panitia BEM Fakultas | `EoBem2027!` |
+| `eo_hmti` | `ORGANIZER` | HMTI Kampus | Panitia HMTI Kampus | `EoHmti2027!` |
+| `gate` | `GATE` | Global | Petugas Gate Expo | `GateExpo2027!` |
 
 ### Event & Tier Contoh (Expo Jan 2027)
 
-| Event | Slug | Tanggal | Tier | Harga (IDR) | Kuota |
-|---|---|---|---|---:|---:|
-| Soundwave Campus Fest 2027 | `soundwave-campus-fest-2027` | 2027-01-20 18:30 | Regular / Festival / VIP Stage | 75.000 / 125.000 / 200.000 | 120 / 60 / 25 |
-| Tech Integration Summit 2027 | `tech-integration-summit-2027` | 2027-01-27 09:00 | Mahasiswa / Umum / Workshop Pass | 50.000 / 150.000 / 250.000 | 100 / 50 / 20 |
+| Event | Slug | Penyelenggara | Tanggal | Tier | Harga (IDR) | Kuota |
+|---|---|---|---|---|---:|---:|
+| Soundwave Campus Fest 2027 | `soundwave-campus-fest-2027` | BEM Fakultas | 2027-01-20 18:30 | Regular / Festival / VIP Stage | 75.000 / 125.000 / 200.000 | 120 / 60 / 25 |
+| Tech Integration Summit 2027 | `tech-integration-summit-2027` | HMTI Kampus | 2027-01-27 09:00 | Mahasiswa / Umum / Workshop Pass | 50.000 / 150.000 / 250.000 | 100 / 50 / 20 |
+| Senja Indie & Art Fair 2027 | `senja-indie-art-fair-2027` | BEM Fakultas | 2027-02-06 15:00 | General Pass / Early Entry | 85.000 / 110.000 | 80 / 40 |
+| Workshop API & QR Security 2027 | `workshop-api-qr-security-2027` | HMTI Kampus | 2027-02-14 10:00 | Peserta Kampus / Praktisi | 40.000 / 95.000 | 60 / 30 |

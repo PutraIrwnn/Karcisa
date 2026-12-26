@@ -133,9 +133,9 @@ $this->load->view('layouts/stage_pass', array(
 					<div class="pay-auto-box" role="status" aria-live="polite">
 						<div class="pay-auto-head">
 							<span class="pay-pulse-dot" aria-hidden="true"></span>
-							<strong>Sistem sedang memverifikasi pembayaran</strong>
+							<strong>Mode simulasi pembayaran</strong>
 						</div>
-						<p class="pay-auto-note" data-pay-note>Pembayaran akan terkonfirmasi otomatis oleh sistem SyncPay tanpa perlu unggah bukti atau konfirmasi manual. Halaman ini akan mengalihkan Anda ke e-tiket secara otomatis.</p>
+						<p class="pay-auto-note" data-pay-note>Ini adalah simulasi pembayaran lokal SyncPay untuk keperluan demo dan evaluasi tanpa penarikan dana asli. Pembayaran akan terkonfirmasi otomatis oleh sistem tanpa unggah bukti, lalu halaman ini mengalihkan Anda ke e-tiket.</p>
 						<noscript>
 							<a class="btn btn-secondary" href="<?php echo htmlspecialchars($safeReturnUrl, ENT_QUOTES, 'UTF-8'); ?>" style="margin-top: var(--space-2);">Periksa status pesanan</a>
 						</noscript>

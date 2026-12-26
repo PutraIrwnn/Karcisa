@@ -29,6 +29,7 @@ class EaiTelemetryModule
 		'qr_payload',
 		'access_token',
 		'access_salt',
+		'charge_id',
 		'signature',
 		'x-service-signature',
 		'x_service_signature',
@@ -57,6 +58,12 @@ class EaiTelemetryModule
 		'wa',
 		'whatsapp',
 		'to_phone',
+	);
+
+	private const NAME_KEYS = array(
+		'buyer_name',
+		'holder_name',
+		'full_name',
 	);
 
 	/** @var Eai_model */
@@ -107,6 +114,11 @@ class EaiTelemetryModule
 					$clean[$key] = self::maskPhone($value);
 					continue;
 				}
+				if (in_array($keyLower, self::NAME_KEYS, true) && $value !== '')
+				{
+					$clean[$key] = self::maskName($value);
+					continue;
+				}
 
 				$clean[$key] = self::sanitizeString($value);
 				continue;
@@ -122,6 +134,17 @@ class EaiTelemetryModule
 		}
 
 		return $clean;
+	}
+
+	public static function maskName(string $name): string
+	{
+		$trimmed = trim($name);
+		if ($trimmed === '')
+		{
+			return '';
+		}
+		$first = function_exists('mb_substr') ? mb_substr($trimmed, 0, 1, 'UTF-8') : substr($trimmed, 0, 1);
+		return $first . '***';
 	}
 
 	public static function sanitizeString(string $value): string

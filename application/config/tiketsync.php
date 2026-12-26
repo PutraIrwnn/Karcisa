@@ -51,7 +51,10 @@ if ( ! function_exists('tiketsync_defaults'))
 			'SYNCPAY_WEBHOOK_SECRET' => 'dev-boc-syncpay-webhook-secret-change-in-vps-5e6f7a8b',
 			'ORDER_ACCESS_SECRET' => 'dev-boc-order-access-secret-change-in-vps-2c3d4e5f',
 			'INTERNAL_BASE_URL' => '',
+			'APP_BASE_URL' => '',
 			'INTERNAL_TRANSPORT' => 'auto',
+			'ALLOW_DEV_SECRETS' => '0',
+			'TRUST_CF_HEADERS' => '0',
 			'HOLD_TTL_MINUTES' => '10',
 			'SYNCPAY_AUTO_SETTLE_SECONDS' => '5',
 			'SYNCPAY_ALLOW_DIRECT_CONFIRM' => '0',
@@ -64,8 +67,8 @@ if ( ! function_exists('tiketsync_defaults'))
 			'SMTP_USER' => '',
 			'SMTP_PASS' => '',
 			'SMTP_CRYPTO' => 'tls',
-			'SMTP_FROM_EMAIL' => 'tiket@tiketsync.local',
-			'SMTP_FROM_NAME' => 'TiketSync',
+			'SMTP_FROM_EMAIL' => 'tiket@karcisa.local',
+			'SMTP_FROM_NAME' => 'Karcisa',
 			'WA_WEBHOOK_URL' => '',
 			'WA_WEBHOOK_BEARER_TOKEN' => '',
 		);
@@ -236,6 +239,15 @@ if ( ! function_exists('detect_base_url'))
 	 */
 	function detect_base_url(array $server): string
 	{
+		if (function_exists('tiketsync_config'))
+		{
+			$configured = trim((string) tiketsync_config('APP_BASE_URL', ''));
+			if ($configured !== '' && preg_match('#^https?://[a-zA-Z0-9.\-:\[\]]+(/.*)?$#', $configured) === 1)
+			{
+				return rtrim($configured, '/') . '/';
+			}
+		}
+
 		$scheme = is_https_request($server) ? 'https' : 'http';
 
 		$rawHost = '';

@@ -1,6 +1,6 @@
 # Konfigurasi, Deployment & Pengujian
 
-Panduan lengkap menjalankan TiketSync di lokal (Windows), VPS produksi (Linux + Nginx + PHP-FPM 8.3 + Cloudflare Tunnel), serta memverifikasi suite pengujian otomatis dan stress test 3-port.
+Panduan lengkap menjalankan Karcisa (platform web TiketSync) di lokal (Windows), VPS produksi (Linux + Nginx + PHP-FPM 8.3 + Cloudflare Tunnel), serta memverifikasi suite pengujian otomatis dan stress test 3-port.
 
 ## 1. Konfigurasi & Precedence (`tiketsync_config()`)
 
@@ -13,7 +13,7 @@ Seluruh pengaturan dibaca oleh fungsi `tiketsync_config($key)` pada [`applicatio
 5. `tiketsync_defaults()` (default simulasi agar paket `.zip` BOC langsung jalan *zero-config*)
 6. Parameter `$default` dari pemanggil
 
-### Daftar 21 Environment Variables
+### Daftar 30 Environment Variables (`tiketsync_defaults()`)
 
 | Kategori | Variabel | Default (`tiketsync_defaults()`) | Keterangan |
 |---|---|---|---|
@@ -26,20 +26,29 @@ Seluruh pengaturan dibaca oleh fungsi `tiketsync_config($key)` pada [`applicatio
 | | `INTERNAL_EAI_SECRET` | *(dev-boc placeholder)* | Rahasia HMAC REST antar-layanan. **Wajib unik di VPS** |
 | | `SYNCPAY_WEBHOOK_SECRET` | *(dev-boc placeholder)* | Rahasia HMAC webhook SyncPay → Core. **Wajib unik di VPS** |
 | | `ORDER_ACCESS_SECRET` | *(dev-boc placeholder)* | Rahasia token akses pesanan `?k=`. **Wajib unik di VPS** |
-| **Transport & Hold** | `INTERNAL_BASE_URL` | `""` | URL loopback internal (di VPS: `http://127.0.0.1:8088`) |
+| **Transport & Security Guards** | `INTERNAL_BASE_URL` | `""` | URL loopback internal (di VPS: `http://127.0.0.1:8088`) |
+| | `APP_BASE_URL` | `""` | Origin publik kanonik (opsional; dipakai oleh `detect_base_url()` dan guard SSRF SyncPay) |
 | | `INTERNAL_TRANSPORT` | `auto` | `auto`, `curl`, atau `local` |
+| | `ALLOW_DEV_SECRETS` | `0` | Set `1` hanya untuk pengujian lokal terisolasi; di VPS publik wajib `0` |
+| | `TRUST_CF_HEADERS` | `0` | Set `1` di VPS di belakang Nginx/Cloudflare agar `RateLimiter` membaca `CF-Connecting-IP` |
 | | `HOLD_TTL_MINUTES` | `10` | Lama *quota hold* sebelum kadaluarsa (menit) |
+| **SyncPay & Rate Limit** | `SYNCPAY_AUTO_SETTLE_SECONDS` | `5` | Jeda simulasi sebelum sistem mengonfirmasi pembayaran otomatis |
+| | `SYNCPAY_ALLOW_DIRECT_CONFIRM` | `0` | `0` mengunci konfirmasi manual publik; `1` membuka untuk demo/test tertentu |
+| | `CHECKOUT_RATE_LIMIT_PER_MIN` | `20` | Batas `POST /checkout` per IP per menit (`0` = nonaktif; di Expo disarankan `60`) |
+| **Finance Simulator** | `PLATFORM_FEE_PERCENT` | `5` | Persentase biaya admin/platform default pada kalkulator `/admin` |
+| | `TAX_PERCENT` | `10` | Persentase pajak hiburan default pada kalkulator `/admin` |
+| | `PAYMENT_FLAT_FEE_IDR` | `0` | Biaya tetap per pesanan lunas (IDR) |
 | **SMTP (Opsional)** | `SMTP_HOST` | `""` | Kosongkan untuk menonaktifkan email SMTP |
 | | `SMTP_PORT` | `587` | Port server SMTP |
 | | `SMTP_USER` | `""` | Username SMTP |
 | | `SMTP_PASS` | `""` | Password / app password SMTP |
 | | `SMTP_CRYPTO` | `tls` | Enkripsi koneksi (`tls` / `ssl`) |
-| | `SMTP_FROM_EMAIL` | `tiket@tiketsync.local` | Alamat pengirim |
-| | `SMTP_FROM_NAME` | `TiketSync` | Nama pengirim |
+| | `SMTP_FROM_EMAIL` | `tiket@karcisa.local` | Alamat pengirim |
+| | `SMTP_FROM_NAME` | `Karcisa` | Nama pengirim |
 | **WhatsApp (Opsional)** | `WA_WEBHOOK_URL` | `""` | Kosongkan untuk menonaktifkan kanal WhatsApp |
 | | `WA_WEBHOOK_BEARER_TOKEN` | `""` | Token Bearer gateway WhatsApp |
 
-> `CI_ENV` dibaca terpisah pada [`index.php`](../index.php) (`development` secara default, wajib `production` di VPS).
+> `CI_ENV` dibaca terpisah pada [`index.php`](../index.php) (`development` secara default, wajib `production` di VPS). Pada `CI_ENV=production` di luar koneksi loopback langsung tanpa header proxy (dan `ALLOW_DEV_SECRETS=0`), `MY_Controller::enforceProductionSecrets()` menolak request dengan **HTTP `500`** jika salah satu secret masih menggunakan nilai default `dev-boc-*`.
 
 ## 2. Setup Lokal (Windows XAMPP / Laragon / FlyEnv)
 
@@ -63,7 +72,7 @@ Seluruh pengaturan dibaca oleh fungsi `tiketsync_config($key)` pada [`applicatio
 
 Target produksi: **Ubuntu/Debian + `PHP 8.3.6` FPM + `MariaDB 10.11.14` + `Nginx` + `cloudflared`**.
 
-1. Letakkan source code di `/var/www/tiketsync` dan impor `database/tiketsync.sql` ke database `tiketsync`.
+1. Letakkan source code di `/var/www/tiketsync` dan impor `database/tiketsync.sql` ke database `tiketsync`. *(Jika melakukan upgrade dari skema lama, jalankan migrasi berurutan `database/migrations/2026_12_26_01_add_organizers.sql` lalu `database/migrations/2026_12_26_02_add_event_review.sql`.)*
 2. Salin konfigurasi referensi:
    - [`deploy/php-fpm-tiketsync.conf`](../deploy/php-fpm-tiketsync.conf) → `/etc/php/8.3/fpm/pool.d/tiketsync.conf`
      - Default `pm.max_children = 40` (estimasi ~30–45 MB RSS/worker; sesuaikan proporsional menjadi `16`–`20` jika RAM VPS ≤ 1 GB). Karena loopback EAI memakai 2 worker sekaligus (caller + callee), pool 40 worker nyaman menampung ~20 checkout paralel.
@@ -83,7 +92,7 @@ Target produksi: **Ubuntu/Debian + `PHP 8.3.6` FPM + `MariaDB 10.11.14` + `Nginx
    ```bash
    php -r "require 'application/libraries/tiketsync/PureSvgQr.php'; echo PureSvgQr::render('https://DOMAIN-VPS-ANDA/', 520, 4);"
    ```
-6. *(Opsional)* Tambahkan cron Linux jika ingin reklamasi hold/outbox berjalan terjadwal di luar request web:
+6. **Cron Linux (`outbox_dispatch` wajib bila SMTP/WA aktif):** tanpa cron (atau pemicu manual admin di `/gate/outbox/dispatch`), pesan `SMTP_EMAIL` dan `WA_WEBHOOK` tetap berstatus `PENDING` di `gate_outbox_messages`:
    ```cron
    * * * * * cd /var/www/tiketsync && php index.php cli reclaim_holds >/dev/null 2>&1
    * * * * * cd /var/www/tiketsync && php index.php cli outbox_dispatch 20 >/dev/null 2>&1
@@ -120,12 +129,12 @@ php tests/concurrency/stress_3port_demo.php
 
 ### Hasil Terukur Terakhir (PHP `7.4.33`, MySQL `5.7.44`)
 
-- **`tests/run_all.php`**: **8/8 suite lulus (684 assertions, 0 gagal)**.
+- **`tests/run_all.php`**: **8/8 suite lulus (832 assertions, 0 gagal)**.
 - **`tests/concurrency/stress_3port_demo.php`**: **35 assertions, 0 gagal**:
-  - *War tiket* (20 checkout serentak berebut 3 kursi): **3/20 OK (`201`), 17 ditolak (`409`), `held_quota = 3`, `sold_quota = 0`, wall `995 ms`**.
-  - *Webhook attack* (5 duplikat `PAYMENT_PAID` + 1 tampered HMAC): **1 `processed` (`200`), 4 `duplicate_ignored` (`200`), 1 tampered ditolak (`401`), tiket `2/2`, wall `363 ms`**.
-  - *Double-scan gate race* (10 check-in QR sama): **1/10 `VALID` (`200`), 9 `DUPLICATE` (`409`), audit `1 VALID / 9 DUPLICATE`, wall `533 ms`**.
-  - *Transport & privasi QR*: **5 outbound real TCP `curl` hop (avg `68 ms`, min/max `56/85 ms`)**, **21 total `eai_wire_logs` (avg `24.1 ms`, min/max `0/96 ms`)**, **`0` `local_kernel`**, **nol kebocoran plaintext `TS1.`** di 4 tabel audit.
+  - *War tiket* (20 checkout serentak berebut 3 kursi): **3/20 OK (`201`), 17 ditolak (`409`), `held_quota = 3`, `sold_quota = 0`, wall `2155 ms`**.
+  - *Webhook attack* (5 duplikat `PAYMENT_PAID` + 1 tampered HMAC): **1 `processed` (`200`), 4 `duplicate_ignored` (`200`), 1 tampered ditolak (`401`), tiket `2/2`, wall `878 ms`**.
+  - *Double-scan gate race* (10 check-in QR sama): **1/10 `VALID` (`200`), 9 `DUPLICATE` (`409`), audit `1 VALID / 9 DUPLICATE`, wall `1562 ms`**.
+  - *Transport & privasi QR*: **5 outbound real TCP `curl` hop (avg `113.4 ms`, min/max `88/176 ms`)**, **21 total `eai_wire_logs` (avg `56.5 ms`, min/max `0/202 ms`)**, **`0` `local_kernel`**, **nol kebocoran plaintext `TS1.`** di 4 tabel audit.
 
 > *Catatan runtime:* `php -S` di Windows memproses request per port secara berurutan, namun semua panggilan antarlayanan melewati TCP `curl` nyata di 3 port berbeda. Pada VPS Linux dengan multi-worker `php8.3-fpm`, invarian atomik InnoDB (`SELECT ... FOR UPDATE`, `UNIQUE(idempotency_key)`, dan `UPDATE ... affected_rows === 1`) menjaga konsistensi yang sama.
 

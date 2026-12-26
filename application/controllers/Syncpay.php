@@ -148,6 +148,7 @@ class Syncpay extends MY_Controller
 	 */
 	public function pay_status(string $chargeId = ''): void
 	{
+		@session_write_close();
 		if (strtoupper((string) $this->input->method(true)) !== 'GET')
 		{
 			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
@@ -499,7 +500,12 @@ class Syncpay extends MY_Controller
 	private function currentPathAndQuery(): string
 	{
 		$path = '/' . ltrim((string) uri_string(), '/');
-		$qs = isset($_SERVER['QUERY_STRING']) ? (string) $_SERVER['QUERY_STRING'] : '';
+		$rawUri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+		$qs = ($rawUri !== '') ? (string) (parse_url($rawUri, PHP_URL_QUERY) ?? '') : '';
+		if ($qs === '' && isset($_SERVER['QUERY_STRING']))
+		{
+			$qs = (string) $_SERVER['QUERY_STRING'];
+		}
 		return HmacSigner::normalizePathAndQuery($qs !== '' ? ($path . '?' . $qs) : $path);
 	}
 
@@ -514,6 +520,10 @@ class Syncpay extends MY_Controller
 
 		if ($trimmed[0] === '/')
 		{
+			if (isset($trimmed[1]) && $trimmed[1] === '/')
+			{
+				return $fallback;
+			}
 			return base_url(ltrim($trimmed, '/'));
 		}
 

@@ -57,39 +57,47 @@ hash_hmac('sha256', 'order_access:' . order_code . ':' . access_salt, ORDER_ACCE
 
 | Method | Path | Controller | Proteksi | Keterangan |
 |---|---|---|---|---|
-| `GET` | `/` | `Catalog::index` | Publik | Katalog event `PUBLISHED` |
+| `GET` | `/` | `Catalog::index` | Publik | Katalog event `PUBLISHED` dari penyelenggara aktif |
 | `GET` | `/event/{slug}` | `Catalog::event` | Publik | Detail event & pilihan *ticket tier* |
-| `POST` | `/checkout` | `Catalog::checkout` | CSRF | Buat order baru (1–4 tiket), tahan kuota, buat charge SyncPay |
-| `GET` | `/order/{order_code}` | `Orders::show` | Cookie `HttpOnly` / `?k=` HMAC | Halaman pass & e-tiket SVG QR |
-| `GET` | `/order/{order_code}/status` | `Orders::status` | Cookie `HttpOnly` / `?k=` HMAC | Polling status order (JSON) |
+| `POST` | `/checkout` | `Catalog::checkout` | CSRF + `RateLimiter` (`429`) | Buat order baru (1–4 tiket), tahan kuota, buat charge SyncPay |
+| `GET\|POST` | `/tiket-saya` | `Orders::my_tickets` | Publik + `RateLimiter` (`429`) | Daftar pesanan di cookie perangkat & pencarian `kode pesanan + email` |
+| `GET` | `/order/{order_code}` | `Orders::show` | Cookie `HttpOnly` / `?k=` HMAC | Halaman pass & e-tiket SVG QR (TTL cookie 30 hari) |
+| `GET` | `/order/{order_code}/status` | `Orders::status` | Cookie `HttpOnly` / `?k=` HMAC | Polling status order (JSON, baca saja) |
 | `POST` | `/order/{order_code}/reconcile` | `Orders::reconcile` | Cookie / `?k=` + CSRF | Rekonsiliasi status pembayaran/penerbitan tiket |
-| `GET` | `/syncpay/pay/{charge_id}` | `Syncpay::pay` | Publik | Halaman pembayaran simulasi SyncPay (QRIS / VA / E-Wallet) |
-| `POST` | `/syncpay/pay/{charge_id}/confirm` | `Syncpay::confirm` | CSRF | Simulasi bayar 1-tap, memicu webhook bertanda tangan ke Core |
-| `GET` | `/xray` | `Xray::index` | Publik (read-only) | Halaman monitor arsitektur & *Live EAI X-Ray* |
-| `GET` | `/api/xray/stream?after_id={id}` | `Xray::stream` | Publik (read-only) | Stream JSON `eai_wire_logs` yang sudah disamarkan |
+| `GET` | `/syncpay/pay/{charge_id}` | `Syncpay::pay` | Publik (capability 128-bit) | Halaman simulasi pembayaran SyncPay (QRIS / VA / E-Wallet) |
+| `GET` | `/syncpay/pay/{charge_id}/status` | `Syncpay::pay_status` | Publik (read-only) | Polling status pembayaran & indikator `should_process` (nol DB write) |
+| `POST` | `/syncpay/pay/{charge_id}/process` | `Syncpay::pay_process` | CSRF | Pemicu penyelesaian otomatis pembayaran setelah `SYNCPAY_AUTO_SETTLE_SECONDS` |
+| `POST` | `/syncpay/pay/{charge_id}/confirm` | `Syncpay::confirm` | CSRF (terkunci untuk publik) | Pindah kanal (`switch_channel`), atau konfirmasi langsung bila `ADMIN` / `SYNCPAY_ALLOW_DIRECT_CONFIRM=1` |
+| `GET` | `/panel` | `Auth::login` | Publik + `RateLimiter` (`429`) | Alias portal login staf (terpisah dari navigasi pembeli) |
+| `GET` | `/xray` atau `/panel/xray` | `Xray::index` | Publik (read-only) | Halaman monitor arsitektur & *Live EAI X-Ray* |
+| `GET` | `/api/xray/stream?after_id={id}` | `Xray::stream` | Publik (read-only, cache 2 dtk) | Stream JSON `eai_wire_logs` yang sudah disamarkan |
 
 ---
 
 ## 3. Rute Staf / Mission Control
 
-Seluruh rute staf dilindungi `MY_Controller::requireStaff($allowedRoles)` (redirect ke `/auth/login` untuk HTML, HTTP `401`/`403` JSON untuk API) serta proteksi CSRF CI3.
+Seluruh rute staf dilindungi `MY_Controller::requireStaff($allowedRoles)` (memverifikasi ulang `is_active` staf dan penyelenggara ke DB pada setiap request, redirect ke `/auth/login` untuk HTML, HTTP `401`/`403` JSON untuk API) serta proteksi CSRF CI3.
 
 | Method | Path | Peran | Keterangan |
 |---|---|---|---|
-| `GET\|POST` | `/auth/login` | Publik | Halaman dan submit login staf |
+| `GET\|POST` | `/auth/login` atau `/panel` | Publik + `RateLimiter` (`429`) | Halaman dan submit login staf |
 | `POST` | `/auth/logout` | Staf | Logout sesi staf (wajib `POST`) |
-| `GET` | `/admin` | `ADMIN` | Dashboard KPI operasional, alert konflik, daftar order & kontrol void |
-| `GET` | `/admin/events` | `ADMIN` | Konsol manajemen event & *ticket tier* |
-| `POST` | `/admin/events/create` | `ADMIN` | Tambah event baru (opsional dengan tier awal) |
-| `POST` | `/admin/events/{id}/status` | `ADMIN` | Ubah status event (`DRAFT`, `PUBLISHED`, `CLOSED`) |
-| `POST` | `/admin/tiers/create` | `ADMIN` | Tambah *ticket tier* pada event yang ada |
-| `POST` | `/admin/tickets/{ticket_public_id}/void` | `ADMIN` | Cabut tiket `ISSUED` melalui panggilan REST ber-HMAC ke Gate |
+| `GET` | `/admin` | `ADMIN`, `ORGANIZER` | Dashboard KPI operasional, kalkulator potongan/pajak, alert konflik, daftar order & kontrol void (di-scope `organizer_id` untuk `ORGANIZER`) |
+| `GET` | `/admin/events` | `ADMIN`, `ORGANIZER` | Konsol manajemen event & *ticket tier* |
+| `POST` | `/admin/events/create` | `ADMIN`, `ORGANIZER` | Tambah event baru (`ORGANIZER` wajib `permit_ref` & otomatis `PENDING_REVIEW`) |
+| `POST` | `/admin/events/{id}/status` | `ADMIN`, `ORGANIZER` | Ubah status event (`ADMIN`: semua status, `REJECTED` wajib `review_note`; `ORGANIZER`: hanya `DRAFT`↔`PENDING_REVIEW` & resubmit dari `REJECTED`) |
+| `POST` | `/admin/tiers/create` | `ADMIN`, `ORGANIZER` | Tambah *ticket tier* (`ORGANIZER` hanya pada event `DRAFT` / `PENDING_REVIEW` miliknya) |
+| `POST` | `/admin/tickets/{ticket_public_id}/void` | `ADMIN`, `ORGANIZER` | Cabut tiket `ISSUED` melalui panggilan REST ber-HMAC ke Gate (verifikasi kepemilikan via `?ticket_public_id=`) |
+| `GET` | `/admin/organizers` | `ADMIN` | Manajemen profil penyelenggara & akun staf |
+| `POST` | `/admin/organizers/create` | `ADMIN` | Tambah profil penyelenggara baru |
+| `POST` | `/admin/organizers/{id}/status` | `ADMIN` | Aktif/nonaktifkan penyelenggara (kill-switch `is_active`) |
+| `POST` | `/admin/staff/create` | `ADMIN` | Tambah akun `ADMIN`, `ORGANIZER`, atau `GATE` (password 8–72 byte) |
 | `GET` | `/admin/mailbox` | `ADMIN` | Tampilan outbox `IN_APP_MAILBOX` dengan pratinjau QR SVG langsung |
 | `GET` | `/syncpay/console` | `ADMIN` | Konsol riwayat tagihan & webhook SyncPay |
 | `POST` | `/syncpay/console/resend/{charge_id}` | `ADMIN` | Kirim ulang webhook idempoten (`PAYMENT_PAID`) |
 | `POST` | `/syncpay/console/tamper/{charge_id}` | `ADMIN` | Uji kirim webhook dengan tanda tangan palsu (harus ditolak `401`) |
-| `GET` | `/gate/scanner` | `GATE`, `ADMIN` | Antarmuka pemindai kamera `html5-qrcode` + fallback input manual/USB |
-| `POST` | `/gate/api/v1/checkin` | `GATE`, `ADMIN` | Check-in atomik QR `TS1` (`VALID` `200`, `DUPLICATE` `409`, `INVALID_SIGNATURE` `401`, `NOT_FOUND` `404`) |
+| `GET` | `/gate/scanner` | `GATE`, `ORGANIZER`, `ADMIN` | Antarmuka pemindai kamera `html5-qrcode` + fallback input manual/USB (scoped per `organizer_id` jika terikat) |
+| `POST` | `/gate/api/v1/checkin` | `GATE`, `ORGANIZER`, `ADMIN` | Check-in atomik QR `TS1` (`VALID` `200`, `DUPLICATE` `409`, `INVALID_SIGNATURE` `401`, `NOT_FOUND` `404`) |
 | `POST` | `/gate/outbox/dispatch` | `ADMIN` | Pemicu manual pengiriman antrean outbox (`SMTP_EMAIL` / `WA_WEBHOOK`) |
 
 ---
@@ -107,9 +115,9 @@ Seluruh rute ini dikecualikan dari CSRF (`csrf_exclude_uris` pada [`application/
 | `GET` | `/syncpay/api/v1/charges/{charge_id}` | `INTERNAL_EAI_SECRET` | SyncPay | Cek status tagihan |
 | `POST` | `/gate/api/v1/issue` | `INTERNAL_EAI_SECRET` | Gate | Terbitkan `qty` e-tiket secara idempoten + tulis outbox metadata-only |
 | `GET` | `/gate/api/v1/orders/{order_code}/tickets` | `INTERNAL_EAI_SECRET` | Gate | Ambil tiket milik order beserta `qr_token` yang ditandatangani *in-memory* |
-| `GET` | `/gate/api/v1/tickets` | `INTERNAL_EAI_SECRET` | Gate | Daftar tiket terbaru tanpa token QR bertanda tangan |
+| `GET` | `/gate/api/v1/tickets` | `INTERNAL_EAI_SECRET` | Gate | Daftar tiket terbaru tanpa token QR bertanda tangan (mendukung `limit`, `order_code`, `event_refs`, `ticket_public_id`) |
 | `GET` | `/gate/api/v1/outbox` | `INTERNAL_EAI_SECRET` | Gate | Metadata outbox terbaru + pratinjau QR in-memory |
-| `GET` | `/gate/api/v1/summary` | `INTERNAL_EAI_SECRET` | Gate | Ringkasan KPI Gate |
+| `GET` | `/gate/api/v1/summary` | `INTERNAL_EAI_SECRET` | Gate | Ringkasan KPI Gate (mendukung filter `event_refs`) |
 | `POST` | `/gate/api/v1/tickets/{ticket_public_id}/void` | `INTERNAL_EAI_SECRET` | Gate | Ubah status tiket `ISSUED` menjadi `VOIDED` |
 
 > **Catatan keamanan Nginx:** Permintaan publik ke `/index.php/*` ditolak `404`, sedangkan alias controller/method mentah CI3 (`/core_internal/*`, `/syncpay/api_*`, `/gate/api_issue`, dll.) ditolak `403`.
