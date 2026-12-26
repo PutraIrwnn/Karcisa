@@ -1,0 +1,81 @@
+name: Auto GitHub Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish/update (e.g. v1.0.2)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create or update GitHub Release from annotated tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG_INPUT: ${{ inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${TAG_INPUT:-$REF_NAME}"
+          if [ -z "$TAG" ]; then
+            echo "Tag name is empty" >&2
+            exit 1
+          fi
+
+          # Read annotated tag message (line 1 = title, rest = Markdown body)
+          TAG_MSG="$(git tag -l --format='%(contents)' "$TAG")"
+          TITLE="$(printf '%s\n' "$TAG_MSG" | sed -n '1p' | sed 's/[[:space:]]*$//')"
+          BODY="$(printf '%s\n' "$TAG_MSG" | sed '1d' | sed -e '/./,$!d')"
+
+          if [ -z "$TITLE" ]; then
+            TITLE="TiketSync $TAG"
+          fi
+
+          GEN_NOTES=false
+          if [ -z "$BODY" ]; then
+            GEN_NOTES=true
+          fi
+
+          PAYLOAD="$(jq -n \
+            --arg tag "$TAG" \
+            --arg name "$TITLE" \
+            --arg body "$BODY" \
+            --argjson gen "$GEN_NOTES" \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false, generate_release_notes: $gen}')"
+
+          HTTP_CODE="$(curl -sS -o /tmp/rel_existing.json -w '%{http_code}' \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/releases/tags/$TAG")"
+
+          if [ "$HTTP_CODE" = "200" ]; then
+            REL_ID="$(jq -r '.id' /tmp/rel_existing.json)"
+            curl -fsSL -X PATCH \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/releases/$REL_ID" \
+              -d "$PAYLOAD" > /dev/null
+            echo "Updated release $TAG (id=$REL_ID)"
+          else
+            curl -fsSL -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$REPO/releases" \
+              -d "$PAYLOAD" > /dev/null
+            echo "Created release $TAG"
+          fi
