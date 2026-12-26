@@ -144,7 +144,7 @@ class Syncpay extends MY_Controller
 	}
 
 	/**
-	 * GET /syncpay/pay/{charge_id}/status — Backend auto-settlement & status poller JSON.
+	 * GET /syncpay/pay/{charge_id}/status — Read-only safe HTTP GET status poller (zero DB writes).
 	 */
 	public function pay_status(string $chargeId = ''): void
 	{
@@ -154,8 +154,71 @@ class Syncpay extends MY_Controller
 			return;
 		}
 
-		$delaySeconds = (int) tiketsync_config('SYNCPAY_AUTO_SETTLE_SECONDS', 5);
-		$res = $this->engine->autoSettleIfReady($chargeId, max(1, $delaySeconds));
+		$rawCharge = $this->findRawCharge($chargeId);
+		if ($rawCharge === null)
+		{
+			$this->jsonResponse(404, array('ok' => false, 'error' => 'charge_not_found'));
+			return;
+		}
+
+		$delaySeconds = max(1, (int) tiketsync_config('SYNCPAY_AUTO_SETTLE_SECONDS', 5));
+		$status = (string) $rawCharge['status'];
+		$shouldProcess = false;
+		$remaining = 0;
+
+		if ($status === 'PENDING')
+		{
+			$nowTs = time();
+			$nowSql = date('Y-m-d H:i:s', $nowTs);
+			if ((string) $rawCharge['expires_at'] <= $nowSql)
+			{
+				$shouldProcess = true;
+				$remaining = 0;
+			}
+			else
+			{
+				$createdTs = strtotime((string) ($rawCharge['created_at'] ?? ''));
+				$elapsed = ($createdTs !== false) ? max(0, $nowTs - $createdTs) : $delaySeconds;
+				if ($elapsed >= $delaySeconds)
+				{
+					$shouldProcess = true;
+					$remaining = 0;
+				}
+				else
+				{
+					$remaining = max(1, $delaySeconds - $elapsed);
+				}
+			}
+		}
+
+		$charge = $this->engine->getCharge((string) $rawCharge['charge_id']);
+		$redirectUrl = $this->resolveSafeReturnUrl(
+			(string) ($rawCharge['return_url'] ?? ''),
+			(string) ($rawCharge['external_order_code'] ?? '')
+		);
+
+		$this->jsonResponse(200, array(
+			'ok' => true,
+			'charge' => $charge,
+			'should_process' => $shouldProcess,
+			'remaining_verify_seconds' => $remaining,
+			'redirect_url' => $redirectUrl,
+		));
+	}
+
+	/**
+	 * POST /syncpay/pay/{charge_id}/process — State-mutating backend auto-settlement endpoint (CSRF-protected).
+	 */
+	public function pay_process(string $chargeId = ''): void
+	{
+		if (strtoupper((string) $this->input->method(true)) !== 'POST')
+		{
+			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
+			return;
+		}
+
+		$delaySeconds = max(1, (int) tiketsync_config('SYNCPAY_AUTO_SETTLE_SECONDS', 5));
+		$res = $this->engine->autoSettleIfReady($chargeId, $delaySeconds);
 		if ( ! $res['ok'] || ! is_array($res['charge']))
 		{
 			$this->jsonResponse((int) $res['http_status'], array('ok' => false, 'error' => (string) ($res['error'] ?? 'charge_not_found')));
@@ -218,6 +281,20 @@ class Syncpay extends MY_Controller
 		if ($outcome === '')
 		{
 			$outcome = 'PAID';
+		}
+
+		// Lock direct manual PAID/FAILED/EXPIRED confirmation from public callers unless ADMIN or explicitly enabled.
+		$allowDirect = (string) tiketsync_config('SYNCPAY_ALLOW_DIRECT_CONFIRM', '0') === '1';
+		$staff = $this->session->userdata('tiketsync_staff');
+		$isAdmin = is_array($staff) && ($staff['role'] ?? '') === 'ADMIN';
+		if ( ! $allowDirect && ! $isAdmin)
+		{
+			$this->jsonResponse(403, array(
+				'ok' => false,
+				'error' => 'direct_confirm_disabled',
+				'message' => 'Konfirmasi manual dinonaktifkan. Pembayaran diverifikasi otomatis oleh sistem.',
+			));
+			return;
 		}
 
 		if ( ! in_array($outcome, SyncPayEngine::ALLOWED_OUTCOMES, true))

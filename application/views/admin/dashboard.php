@@ -22,27 +22,61 @@ $checkedInCount = (int) ($gate['checked_in_tickets'] ?? 0);
 $issuedCount = (int) ($gate['issued_tickets'] ?? 0);
 $outboxFailed = (int) ($gate['outbox_failed'] ?? 0);
 
+$eventRevList = is_array($eventRevenues ?? null) ? $eventRevenues : array();
+$finTotals = is_array($financeTotals ?? null) ? $financeTotals : array(
+	'gross_idr' => 0,
+	'fee_idr' => 0,
+	'tax_idr' => 0,
+	'net_idr' => 0,
+);
+$finRates = is_array($financeRates ?? null) ? $financeRates : array(
+	'fee_percent' => 5,
+	'tax_percent' => 10,
+	'flat_fee_idr' => 0,
+);
+
+$staffInfo = is_array($staff ?? null) ? $staff : array();
+$isOrganizerRole = (($staffInfo['role'] ?? '') === 'ORGANIZER');
+$staffOrgName = (string) ($staffInfo['organizer_name'] ?? '');
+
 $renderContent = function () use (
 	$heldQuota, $soldQuota, $totalQuota, $revenueIdr, $lateConflicts, $pendingFulfill,
 	$checkedInCount, $issuedCount, $outboxFailed, $ticketList, $ordersList, $conflicts,
+	$eventRevList, $finTotals, $finRates, $isOrganizerRole, $staffOrgName,
 	$errors, $okMsg, $errMsg, $csrfTokenName, $csrfTokenHash
 ) {
 	ob_start();
 	?>
 	<div class="mc-page-head">
 		<div>
-			<h1 class="page-title">Dasbor operasional</h1>
-			<p class="page-lead">Ringkasan kuota Core, transaksi pesanan, serta status tiket dari layanan Gate melalui API internal bertanda tangan.</p>
+			<h1 class="page-title"><?php echo $isOrganizerRole ? 'Dasbor penyelenggara' : 'Dasbor operasional'; ?></h1>
+			<p class="page-lead"><?php
+			if ($isOrganizerRole)
+			{
+				echo htmlspecialchars('Ringkasan kuota, pesanan, dan pendapatan untuk acara milik ' . ($staffOrgName !== '' ? $staffOrgName : 'penyelenggara Anda') . '.', ENT_QUOTES, 'UTF-8');
+			}
+			else
+			{
+				echo 'Ringkasan kuota Core, transaksi pesanan, serta status tiket dari layanan Gate melalui API internal bertanda tangan.';
+			}
+			?></p>
 		</div>
 		<div class="mc-head-actions">
 			<a class="btn btn-primary" href="<?php echo htmlspecialchars(base_url('admin/events'), ENT_QUOTES, 'UTF-8'); ?>">
 				<?php echo ts_icon('plus', 16); ?>
-				<span>Kelola acara</span>
+				<span><?php echo $isOrganizerRole ? 'Kelola acara saya' : 'Kelola acara'; ?></span>
 			</a>
-			<a class="btn btn-secondary" href="<?php echo htmlspecialchars(base_url('admin/mailbox'), ENT_QUOTES, 'UTF-8'); ?>">
-				<?php echo ts_icon('mail', 16); ?>
-				<span>Buka kotak masuk</span>
-			</a>
+			<?php if ( ! $isOrganizerRole): ?>
+				<a class="btn btn-secondary" href="<?php echo htmlspecialchars(base_url('admin/mailbox'), ENT_QUOTES, 'UTF-8'); ?>">
+					<?php echo ts_icon('mail', 16); ?>
+					<span>Buka kotak masuk</span>
+				</a>
+			<?php else: ?>
+				<a class="btn btn-secondary" href="<?php echo htmlspecialchars(base_url('gate/scanner'), ENT_QUOTES, 'UTF-8'); ?>">
+					<?php echo ts_icon('camera', 16); ?>
+					<span>Buka pemindai</span>
+				</a>
+			<?php endif; ?>
 		</div>
 	</div>
 
@@ -138,6 +172,99 @@ $renderContent = function () use (
 			<span class="mc-kpi-value"><?php echo $lateConflicts; ?></span>
 			<span class="mc-kpi-sub"><?php echo $lateConflicts > 0 ? 'Perlu tinjauan pengembalian dana' : 'Tidak ada konflik aktif'; ?></span>
 		</div>
+	</section>
+
+	<section
+		id="finance-simulator"
+		class="panel mc-section-gap"
+		aria-labelledby="heading-finance"
+		data-default-fee="<?php echo htmlspecialchars((string) $finRates['fee_percent'], ENT_QUOTES, 'UTF-8'); ?>"
+		data-default-tax="<?php echo htmlspecialchars((string) $finRates['tax_percent'], ENT_QUOTES, 'UTF-8'); ?>"
+		data-default-flat="<?php echo (int) $finRates['flat_fee_idr']; ?>"
+		style="margin-bottom: var(--space-6);"
+	>
+		<div class="mc-page-head" style="margin-bottom: var(--space-4);">
+			<div>
+				<h2 id="heading-finance" class="section-title" style="margin-bottom: var(--space-1);">Simulasi pendapatan dan potongan</h2>
+				<p class="field-hint" style="margin: 0;">Menghitung omzet kotor tiket lunas per acara, simulasi potongan biaya admin atau gateway, pajak hiburan, dan estimasi bersih penyelenggara.</p>
+			</div>
+			<button type="button" id="btn-sim-reset" class="btn btn-secondary mc-btn-sm">Atur ulang tarif</button>
+		</div>
+
+		<div class="mc-kpi-grid" style="margin-bottom: var(--space-4);">
+			<div class="mc-kpi">
+				<span class="mc-kpi-label">Omzet kotor (lunas)</span>
+				<span class="mc-kpi-value" id="fin-total-gross" style="font-size: var(--text-xl);"><?php echo htmlspecialchars(ts_format_idr((int) $finTotals['gross_idr']), ENT_QUOTES, 'UTF-8'); ?></span>
+				<span class="mc-kpi-sub">Total pembayaran masuk</span>
+			</div>
+			<div class="mc-kpi mc-kpi-warn">
+				<span class="mc-kpi-label">Potongan admin / gateway</span>
+				<span class="mc-kpi-value" id="fin-total-fee" style="font-size: var(--text-xl);"><?php echo htmlspecialchars(ts_format_idr((int) $finTotals['fee_idr']), ENT_QUOTES, 'UTF-8'); ?></span>
+				<span class="mc-kpi-sub" id="fin-fee-sub"><?php echo htmlspecialchars(str_replace('.', ',', (string) $finRates['fee_percent']), ENT_QUOTES, 'UTF-8'); ?>% + <?php echo htmlspecialchars(ts_format_idr((int) $finRates['flat_fee_idr']), ENT_QUOTES, 'UTF-8'); ?>/pesanan</span>
+			</div>
+			<div class="mc-kpi mc-kpi-warn">
+				<span class="mc-kpi-label">Potongan pajak hiburan</span>
+				<span class="mc-kpi-value" id="fin-total-tax" style="font-size: var(--text-xl);"><?php echo htmlspecialchars(ts_format_idr((int) $finTotals['tax_idr']), ENT_QUOTES, 'UTF-8'); ?></span>
+				<span class="mc-kpi-sub" id="fin-tax-sub">Pajak hiburan <?php echo htmlspecialchars(str_replace('.', ',', (string) $finRates['tax_percent']), ENT_QUOTES, 'UTF-8'); ?>%</span>
+			</div>
+			<div class="mc-kpi mc-kpi-valid">
+				<span class="mc-kpi-label">Estimasi bersih diterima</span>
+				<span class="mc-kpi-value" id="fin-total-net" style="font-size: var(--text-xl);"><?php echo htmlspecialchars(ts_format_idr((int) $finTotals['net_idr']), ENT_QUOTES, 'UTF-8'); ?></span>
+				<span class="mc-kpi-sub">Setelah admin dan pajak</span>
+			</div>
+		</div>
+
+		<div class="mc-sim-controls">
+			<div class="field">
+				<label class="field-label" for="sim_fee_percent">Biaya admin / gateway (%)</label>
+				<input id="sim_fee_percent" class="input tabular" type="number" min="0" max="50" step="0.5" value="<?php echo htmlspecialchars((string) $finRates['fee_percent'], ENT_QUOTES, 'UTF-8'); ?>">
+			</div>
+			<div class="field">
+				<label class="field-label" for="sim_tax_percent">Pajak hiburan (%)</label>
+				<input id="sim_tax_percent" class="input tabular" type="number" min="0" max="50" step="0.5" value="<?php echo htmlspecialchars((string) $finRates['tax_percent'], ENT_QUOTES, 'UTF-8'); ?>">
+			</div>
+			<div class="field">
+				<label class="field-label" for="sim_flat_fee_idr">Biaya tetap per pesanan (Rp)</label>
+				<input id="sim_flat_fee_idr" class="input tabular" type="number" min="0" max="50000" step="500" value="<?php echo (int) $finRates['flat_fee_idr']; ?>">
+			</div>
+		</div>
+
+		<?php if (count($eventRevList) > 0): ?>
+			<div class="mc-table-wrap" style="margin-top: var(--space-4);">
+				<table class="mc-table">
+					<thead>
+						<tr>
+							<th>Acara</th>
+							<th>Terjual / Kuota</th>
+							<th>Pesanan lunas</th>
+							<th>Omzet kotor</th>
+							<th>Potongan admin</th>
+							<th>Potongan pajak</th>
+							<th>Bersih diterima</th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ($eventRevList as $er): ?>
+							<?php $st = $er['settlement']; ?>
+							<tr data-rev-row data-gross="<?php echo (int) $er['gross_revenue_idr']; ?>" data-orders="<?php echo (int) $er['paid_orders']; ?>">
+								<td class="mc-cell-wrap">
+									<strong><?php echo htmlspecialchars((string) $er['title'], ENT_QUOTES, 'UTF-8'); ?></strong>
+									<?php if ( ! $isOrganizerRole && ! empty($er['organizer_name'])): ?>
+										<div class="field-hint"><?php echo htmlspecialchars((string) $er['organizer_name'], ENT_QUOTES, 'UTF-8'); ?></div>
+									<?php endif; ?>
+								</td>
+								<td class="tabular"><?php echo (int) $er['sold_quota']; ?> / <?php echo (int) $er['total_quota']; ?></td>
+								<td class="tabular"><?php echo (int) $er['paid_orders']; ?></td>
+								<td class="tabular"><?php echo htmlspecialchars(ts_format_idr((int) $st['gross_idr']), ENT_QUOTES, 'UTF-8'); ?></td>
+								<td class="tabular" data-col-fee><?php echo htmlspecialchars(ts_format_idr((int) $st['fee_idr']), ENT_QUOTES, 'UTF-8'); ?></td>
+								<td class="tabular" data-col-tax><?php echo htmlspecialchars(ts_format_idr((int) $st['tax_idr']), ENT_QUOTES, 'UTF-8'); ?></td>
+								<td class="tabular" style="font-weight: 700; color: var(--color-valid-text);" data-col-net><?php echo htmlspecialchars(ts_format_idr((int) $st['net_idr']), ENT_QUOTES, 'UTF-8'); ?></td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+			</div>
+		<?php endif; ?>
 	</section>
 
 	<section aria-labelledby="heading-tickets">
@@ -257,5 +384,6 @@ $this->load->view('layouts/mission_control', array(
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,
 	'csrf_hash' => $csrfTokenHash,
+	'scripts' => array('assets/js/finance.js'),
 	'renderContent' => $renderContent,
 ));

@@ -51,7 +51,11 @@ $renderContent = function () use ($errText, $userVal, $nextVal, $csrfTokenName, 
 		<div class="mc-login-roles">
 			<div class="mc-login-role-row">
 				<strong>admin</strong>
-				<span>Kelola acara, kuota tiket, transaksi SyncPay, dan kotak masuk e-tiket</span>
+				<span>Kelola penyelenggara, semua acara, transaksi SyncPay, kotak masuk, dan monitor EAI</span>
+			</div>
+			<div class="mc-login-role-row">
+				<strong>eo_bem / eo_hmti</strong>
+				<span>Kelola acara, kuota, pendapatan, dan pemindai khusus milik penyelenggara sendiri</span>
 			</div>
 			<div class="mc-login-role-row">
 				<strong>gate</strong>

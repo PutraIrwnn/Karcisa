@@ -384,16 +384,42 @@ if ($serverUp)
 	$payVaResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId), array(), '', $payJar);
 	ts_assert(strpos($payVaResp['body'], 'VA BCA (Dipilih)') !== false && strpos($payVaResp['body'], '88010') !== false, 'SyncPay: VA_BCA tab active and displays VA number');
 
-	// Backdate charge created_at by 10s to verify automatic backend system settlement on GET /syncpay/pay/{charge_id}/status
+	// Verify public direct outcome=PAID confirmation is locked (403 direct_confirm_disabled)
+	$directConfirmBlocked = t6_http(
+		'POST',
+		$baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/confirm',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => t6_extract_csrf($payVaResp['body']),
+			'channel' => 'VA_BCA',
+			'outcome' => 'PAID',
+		)),
+		$payJar
+	);
+	ts_assert_eq(403, $directConfirmBlocked['status'], 'SyncPay: direct public outcome=PAID confirm is blocked with 403');
+	ts_assert_eq('direct_confirm_disabled', (string) ($directConfirmBlocked['json']['error'] ?? ''), 'SyncPay: returns direct_confirm_disabled error');
+
+	// Backdate charge created_at by 10s: GET /status must stay READ-ONLY (PENDING, should_process=true), then POST /process settles!
 	$backdateStmt = $mysqli->prepare('UPDATE syncpay_charges SET created_at = DATE_SUB(NOW(), INTERVAL 10 SECOND) WHERE charge_id = ?');
 	$backdateStmt->bind_param('s', $chargeId);
 	$backdateStmt->execute();
 	$backdateStmt->close();
 
-	$autoSettledResp = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/status', array('Accept' => 'application/json'));
-	ts_assert_eq(200, $autoSettledResp['status'], 'SyncPay: auto-settle status poll returns 200');
-	ts_assert_eq('PAID', (string) ($autoSettledResp['json']['charge']['status'] ?? ''), 'SyncPay: system auto-settles PENDING -> PAID after verify window');
-	ts_assert(strpos((string) ($autoSettledResp['json']['redirect_url'] ?? ''), '/order/' . $orderCode) !== false, 'SyncPay: auto-settle returns order pass redirect_url');
+	$readOnlyPoll = t6_http('GET', $baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/status', array('Accept' => 'application/json'));
+	ts_assert_eq(200, $readOnlyPoll['status'], 'SyncPay: GET /status after verify window returns 200');
+	ts_assert_eq('PENDING', (string) ($readOnlyPoll['json']['charge']['status'] ?? ''), 'SyncPay: safe GET /status does not mutate PENDING charge');
+	ts_assert(($readOnlyPoll['json']['should_process'] ?? false) === true, 'SyncPay: safe GET /status signals should_process=true');
+
+	$autoSettledResp = t6_http(
+		'POST',
+		$baseUrl . '/syncpay/pay/' . rawurlencode($chargeId) . '/process',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => t6_extract_csrf($payVaResp['body']))),
+		$payJar
+	);
+	ts_assert_eq(200, $autoSettledResp['status'], 'SyncPay: POST /process returns 200');
+	ts_assert_eq('PAID', (string) ($autoSettledResp['json']['charge']['status'] ?? ''), 'SyncPay: system auto-settles PENDING -> PAID via POST /process');
+	ts_assert(strpos((string) ($autoSettledResp['json']['redirect_url'] ?? ''), '/order/' . $orderCode) !== false, 'SyncPay: POST /process returns order pass redirect_url');
 
 	// Verify SyncPay finalized view rejects unsafe external return_url
 	$stmtEvil = $mysqli->prepare('UPDATE syncpay_charges SET return_url = ? WHERE charge_id = ?');

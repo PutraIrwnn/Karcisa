@@ -401,6 +401,7 @@ if ($mysqli !== null)
 	ts_env_assert($importOk, 'tiketsync.sql imports cleanly into tiketsync_test under STRICT_ALL_TABLES' . ($importError ? ' (' . $importError . ')' : ''));
 
 	$expectedTables = array(
+		'core_organizers',
 		'core_staff_users',
 		'core_events',
 		'core_ticket_tiers',
@@ -420,7 +421,7 @@ if ($mysqli !== null)
 		$tableRows[$row['TABLE_NAME']] = $row;
 	}
 	$missingTables = array_diff($expectedTables, array_keys($tableRows));
-	ts_env_assert(count($missingTables) === 0, 'All 11 expected tables exist' . ($missingTables ? ' (missing: ' . implode(', ', $missingTables) . ')' : ''));
+	ts_env_assert(count($missingTables) === 0, 'All 12 expected tables exist' . ($missingTables ? ' (missing: ' . implode(', ', $missingTables) . ')' : ''));
 
 	$badEngineOrCollation = array();
 	foreach ($tableRows as $name => $meta)
@@ -454,6 +455,7 @@ if ($mysqli !== null)
 		$uniques[$idx['TABLE_NAME'] . ':' . $idx['cols']] = true;
 	}
 	$requiredUniques = array(
+		'core_organizers:slug',
 		'core_staff_users:username',
 		'core_events:slug',
 		'core_orders:order_code',
@@ -500,6 +502,14 @@ if ($mysqli !== null)
 		isset($staff['gate']) && $staff['gate']['role'] === 'GATE' && password_verify('GateExpo2027!', $staff['gate']['password_hash']),
 		'Seed gate staff user verifies with GateExpo2027!'
 	);
+	ts_env_assert(
+		isset($staff['eo_bem']) && $staff['eo_bem']['role'] === 'ORGANIZER' && password_verify('EoBem2027!', $staff['eo_bem']['password_hash']),
+		'Seed eo_bem organizer user verifies with EoBem2027!'
+	);
+	ts_env_assert(
+		isset($staff['eo_hmti']) && $staff['eo_hmti']['role'] === 'ORGANIZER' && password_verify('EoHmti2027!', $staff['eo_hmti']['password_hash']),
+		'Seed eo_hmti organizer user verifies with EoHmti2027!'
+	);
 
 	// Verify critical columns exist
 	$colCheck = function ($table, $column) use ($mysqli, $dbName) {
@@ -507,6 +517,9 @@ if ($mysqli !== null)
 		return ($q && $q->num_rows === 1) ? $q->fetch_assoc()['COLUMN_TYPE'] : null;
 	};
 	ts_env_assert($colCheck('core_orders', 'access_salt') === 'char(32)', 'core_orders.access_salt is CHAR(32)');
+	ts_env_assert(strpos((string) $colCheck('core_events', 'status'), 'PENDING_REVIEW') !== false && strpos((string) $colCheck('core_events', 'status'), 'REJECTED') !== false, 'core_events.status includes PENDING_REVIEW and REJECTED');
+	ts_env_assert($colCheck('core_events', 'permit_ref') === 'varchar(120)', 'core_events.permit_ref is VARCHAR(120)');
+	ts_env_assert($colCheck('core_events', 'review_note') === 'varchar(500)', 'core_events.review_note is VARCHAR(500)');
 	ts_env_assert(strpos((string) $colCheck('core_orders', 'status'), 'PAID_PENDING_FULFILLMENT') !== false && strpos((string) $colCheck('core_orders', 'status'), 'PAID_LATE_CONFLICT') !== false, 'core_orders.status includes PAID_PENDING_FULFILLMENT and PAID_LATE_CONFLICT');
 	ts_env_assert($colCheck('syncpay_charges', 'charge_id') === 'char(32)', 'syncpay_charges.charge_id is CHAR(32)');
 	ts_env_assert($colCheck('gate_tickets', 'event_ref') === 'varchar(64)', 'gate_tickets.event_ref is VARCHAR(64)');
@@ -568,6 +581,39 @@ if ($mysqli !== null)
 		exec(escapeshellarg($phpBin) . ' -l ' . escapeshellarg($root . '/application/config/' . $cf) . ' 2>&1', $out, $code);
 		ts_env_assert($code === 0, "application/config/{$cf} passes php -l");
 	}
+
+	// Verify settlement calculator (gross, fee %, flat fee, tax %, net)
+	$calc1 = tiketsync_calculate_settlement(150000, 1, 5.0, 10.0, 2500);
+	ts_env_assert(
+		$calc1['gross_idr'] === 150000
+			&& $calc1['fee_idr'] === 10000
+			&& $calc1['tax_idr'] === 15000
+			&& $calc1['net_idr'] === 125000,
+		'tiketsync_calculate_settlement computes fee, flat fee, tax, and net accurately'
+	);
+	$calcZero = tiketsync_calculate_settlement(0, 0, 5.0, 10.0, 5000);
+	ts_env_assert($calcZero['fee_idr'] === 0 && $calcZero['net_idr'] === 0, 'tiketsync_calculate_settlement charges zero flat fee on zero gross');
+
+	// Verify default-secret detector catches dev-boc-* placeholders
+	$origQrSecret = getenv('APP_QR_SECRET');
+	putenv('APP_QR_SECRET=dev-boc-qr-secret-change-in-vps-9f8e7d6c5b4a3210');
+	$weakList = tiketsync_using_default_secrets();
+	ts_env_assert(in_array('APP_QR_SECRET', $weakList, true), 'tiketsync_using_default_secrets flags dev-boc-* secret');
+	putenv($origQrSecret === false ? 'APP_QR_SECRET' : ('APP_QR_SECRET=' . $origQrSecret));
+
+	// Verify RateLimiter fixed-window blocking and clear
+	require_once $root . '/application/libraries/tiketsync/RateLimiter.php';
+	$rlDir = sys_get_temp_dir() . '/tiketsync_rl_test_' . getmypid();
+	$rl = new RateLimiter($rlDir);
+	$r1 = $rl->hit('login', '198.51.100.1', 2, 60);
+	$r2 = $rl->hit('login', '198.51.100.1', 2, 60);
+	$r3 = $rl->hit('login', '198.51.100.1', 2, 60);
+	ts_env_assert($r1['allowed'] === true && $r2['allowed'] === true && $r3['allowed'] === false && $r3['retry_after'] >= 1, 'RateLimiter blocks attempts exceeding threshold');
+	$rl->clear('login', '198.51.100.1');
+	$r4 = $rl->hit('login', '198.51.100.1', 2, 60);
+	ts_env_assert($r4['allowed'] === true, 'RateLimiter::clear restores access');
+	foreach ((array) glob($rlDir . '/*.json') as $rf) { @unlink($rf); }
+	@rmdir($rlDir);
 
 	$mysqli->close();
 }

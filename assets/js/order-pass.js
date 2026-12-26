@@ -249,7 +249,10 @@
 		}
 
 		var pollUrl = root.getAttribute('data-pay-poll-url') || '';
+		var processUrl = root.getAttribute('data-pay-process-url') || '';
 		var returnUrl = root.getAttribute('data-pay-return-url') || '';
+		var csrfName = root.getAttribute('data-csrf-name') || '';
+		var csrfHash = root.getAttribute('data-csrf-hash') || '';
 		var noteEl = root.querySelector('[data-pay-note]');
 		var timer = null;
 		var inFlight = false;
@@ -261,6 +264,41 @@
 				window.clearInterval(timer);
 				timer = null;
 			}
+		}
+
+		function finishRedirect(nextStatus, targetUrl) {
+			stopPayPoll();
+			if (noteEl) {
+				noteEl.textContent = nextStatus === 'PAID'
+					? 'Pembayaran diterima oleh sistem. Mengalihkan ke halaman e-tiket...'
+					: 'Status pembayaran diperbarui (' + nextStatus + '). Mengalihkan...';
+			}
+			window.location.assign(targetUrl || returnUrl);
+		}
+
+		function triggerProcess() {
+			if (!processUrl) {
+				return Promise.resolve(null);
+			}
+			var params = new URLSearchParams();
+			if (csrfName && csrfHash) {
+				params.set(csrfName, csrfHash);
+			}
+			return fetch(processUrl, {
+				method: 'POST',
+				credentials: 'same-origin',
+				headers: {
+					Accept: 'application/json',
+					'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+				},
+				body: params.toString()
+			})
+				.then(function (resp) {
+					if (!resp.ok) {
+						throw new Error('HTTP ' + resp.status);
+					}
+					return resp.json();
+				});
 		}
 
 		function pollPayment() {
@@ -282,23 +320,29 @@
 				})
 				.then(function (data) {
 					if (!data || !data.charge || typeof data.charge.status !== 'string') {
-						return;
+						return null;
 					}
 					var nextStatus = data.charge.status;
 					if (nextStatus !== 'PENDING') {
-						stopPayPoll();
+						finishRedirect(nextStatus, data.redirect_url);
+						return null;
+					}
+					if (data.should_process === true && processUrl) {
 						if (noteEl) {
-							noteEl.textContent = nextStatus === 'PAID'
-								? 'Pembayaran diterima oleh sistem. Mengalihkan ke halaman e-tiket...'
-								: 'Status pembayaran diperbarui (' + nextStatus + '). Mengalihkan...';
+							noteEl.textContent = 'Menyelesaikan verifikasi pembayaran dengan sistem SyncPay...';
 						}
-						window.location.assign(data.redirect_url || returnUrl);
-						return;
+						return triggerProcess().then(function (procData) {
+							if (procData && procData.charge && procData.charge.status && procData.charge.status !== 'PENDING') {
+								finishRedirect(procData.charge.status, procData.redirect_url || data.redirect_url);
+							}
+							return null;
+						});
 					}
 					var rem = typeof data.remaining_verify_seconds === 'number' ? data.remaining_verify_seconds : 0;
 					if (noteEl && rem > 0) {
 						noteEl.textContent = 'Sistem SyncPay sedang memverifikasi transaksi Anda (perkiraan ' + rem + ' detik)...';
 					}
+					return null;
 				})
 				.catch(function () {
 					// Keep silent on transient network error and retry on next tick

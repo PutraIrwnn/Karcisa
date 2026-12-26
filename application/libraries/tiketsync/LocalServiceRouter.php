@@ -125,10 +125,12 @@ class LocalServiceRouter
 		$kernel->registerRoute(
 			'GET',
 			'/api/internal/events',
-			function () use ($resolvedCore): array {
+			function (array $req) use ($resolvedCore): array {
+				$orgRaw = isset($req['query']['organizer_id']) ? (int) $req['query']['organizer_id'] : 0;
+				$orgId = ($orgRaw > 0) ? $orgRaw : null;
 				return array(
 					'status' => 200,
-					'json' => array('events' => $resolvedCore->getAllEventsWithTiers()),
+					'json' => array('events' => $resolvedCore->getAllEventsWithTiers($orgId)),
 					'hmac_status' => 'VALID',
 				);
 			},

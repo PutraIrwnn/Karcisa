@@ -85,9 +85,12 @@ class Core_internal extends MY_Controller
 			return;
 		}
 
+		$orgRaw = (int) $this->input->get('organizer_id', true);
+		$orgId = ($orgRaw > 0) ? $orgRaw : null;
+
 		$this->output->set_header('X-Hmac-Status: VALID');
 		$this->jsonResponse(200, array(
-			'events' => $this->coreModel->getAllEventsWithTiers(),
+			'events' => $this->coreModel->getAllEventsWithTiers($orgId),
 		));
 	}
 

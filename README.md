@@ -4,7 +4,7 @@
 [![CodeIgniter](https://img.shields.io/badge/CodeIgniter-3.1.13-EF4223?logo=codeigniter&logoColor=white)](docs/ARCHITECTURE.md)
 [![Database](https://img.shields.io/badge/MySQL%20%7C%20MariaDB-InnoDB%20utf8mb4-4479A1?logo=mysql&logoColor=white)](docs/DATABASE_SCHEMA.md)
 [![QR Engine](https://img.shields.io/badge/QR-Pure--PHP%20SVG%20(No%20ext--gd)-0F766E)](docs/ARCHITECTURE.md)
-[![Tests](https://img.shields.io/badge/Tests-8%2F8%20Suites%20%7C%20684%20Assertions-16A34A)](docs/DEPLOYMENT_AND_TESTING.md)
+[![Tests](https://img.shields.io/badge/Tests-8%2F8%20Suites%20Passing-16A34A)](docs/DEPLOYMENT_AND_TESTING.md)
 
 **Judul Resmi:** *TiketSync: Integrasi Layanan Pemesanan, Pembayaran Simulasi Otomatis, dan Validasi E-Tiket Kode QR Unik pada Event dan Konser*  
 **Mata Kuliah:** Integrasi Aplikasi Perusahaan (EAI)  
@@ -18,17 +18,19 @@ TiketSync adalah aplikasi pemesanan tiket event dan konser berbasis **CodeIgnite
 |---|---|
 | [Arsitektur EAI](docs/ARCHITECTURE.md) | Topologi 3 layanan, pola *seam & adapter*, *global lock order*, dual transport, patch PHP 8.3, dan daftar ADR |
 | [Referensi API & CLI](docs/API_REFERENCE.md) | Seluruh endpoint publik/staf/internal, format tanda tangan kanonik `HMAC-SHA256`, token QR `TS1`, dan perintah CLI |
-| [Skema Basis Data](docs/DATABASE_SCHEMA.md) | ERD terisolasi per layanan, rincian 11 tabel InnoDB, unique constraints, indeks, dan seed default |
+| [Skema Basis Data](docs/DATABASE_SCHEMA.md) | ERD terisolasi per layanan, rincian 12 tabel InnoDB, unique constraints, indeks, dan seed default |
 | [Deployment & Pengujian](docs/DEPLOYMENT_AND_TESTING.md) | Tabel 21 environment variable, setup lokal & VPS Nginx/PHP-FPM/`cloudflared`, test suite, dan hasil stress test |
 | [Glosarium Bisnis](GLOSSARY.md) | Istilah domain resmi lintas layanan (`Event`, `Quota Hold`, `Payment Charge`, `Signed QR Code`, dll.) |
 | [Architecture Decision Records](docs/adr/) | ADR `0001`–`0004` tentang keputusan desain inti TiketSync |
 
 ## Fitur Utama
 
-- **Core & Inventory (`core_*`):** Katalog publik, *guest express checkout* (1–4 tiket per pesanan tanpa akun), penahanan kuota *pessimistic lock* (`core_ticket_tiers FOR UPDATE` → `core_orders FOR UPDATE`), reklamasi *hold* kadaluarsa secara inline, akses pesanan stateless (`HttpOnly` cookie / `?k=` HMAC), serta penerima webhook pembayaran.
-- **SyncPay Sandbox (`syncpay_*`):** Tagihan simulasi QRIS / VA BCA / VA Mandiri / E-Wallet 1-tap dengan `charge_id` acak 128-bit, konfirmasi atomik, pengiriman webhook `HMAC-SHA256` kanonik, serta konsol admin untuk uji *resend* idempotensi dan *tampered signature*.
-- **Gate, Ticket & Outbox Hub (`gate_*`):** Penerbitan e-tiket `TS1.<public_id>.<hmac_sha256>` berbasis **pure-PHP SVG QR** (ISO/IEC 18004, tanpa `ext-gd`), check-in atomik satu kali pakai (`affected_rows === 1`), kamera `html5-qrcode` offline + fallback input manual/USB, serta *transactional outbox* dengan *atomic row leasing* (`InAppMailboxAdapter` selalu aktif; `SmtpEmailAdapter` dan `WhatsAppWebhookAdapter` opsional).
-- **Live EAI X-Ray (`eai_*`):** Monitor baca saja (`/xray`) yang menampilkan aliran `REST`, `WEBHOOK`, `OUTBOX`, dan `SCAN` secara real-time dengan penyamaran otomatis PII dan token rahasia.
+- **Core & Inventory (`core_*`):** Katalog publik modern dengan pencarian & filter kategori, info penyelenggara (*organizer*) per acara, *guest express checkout* (1–4 tiket tanpa akun), penahanan kuota *pessimistic lock* (`core_ticket_tiers FOR UPDATE` → `core_orders FOR UPDATE`), reklamasi *hold* kadaluarsa secara inline, **Tiket Saya (`/tiket-saya`)** berbasis cookie `HttpOnly` HMAC + pencarian `kode pesanan + email`, **Multi-Penyelenggara (`/admin/organizers`)** dengan isolasi data per `organizer_id` untuk role `ORGANIZER` (dan `GATE` terikat penyelenggara), serta **Dasbor Keuangan & Simulasi Potongan Admin/Pajak** per acara di `/admin`.
+- **SyncPay Gateway (`syncpay_*`):** Tagihan QRIS / VA BCA / VA Mandiri / E-Wallet dengan `charge_id` acak 128-bit, verifikasi otomatis sistem (`GET /status` baca saja + `POST /process` ber-CSRF dengan `SYNCPAY_AUTO_SETTLE_SECONDS`), penguncian `POST /confirm` publik (`SYNCPAY_ALLOW_DIRECT_CONFIRM=0`), webhook `HMAC-SHA256` kanonik, serta konsol admin untuk uji *resend* idempotensi dan *tampered signature*.
+- **Gate, Ticket & Outbox Hub (`gate_*`):** Penerbitan e-tiket `TS1.<public_id>.<hmac_sha256>` berbasis **pure-PHP SVG QR** (ISO/IEC 18004, tanpa `ext-gd`), check-in atomik satu kali pakai (`affected_rows === 1`), kamera `html5-qrcode` offline dengan auto-cermin webcam laptop + toggle manual, serta *transactional outbox* dengan *atomic row leasing*.
+- **Live EAI X-Ray (`eai_*`):** Monitor baca saja (`/panel/xray` atau `/xray`) yang menampilkan aliran `REST`, `WEBHOOK`, `OUTBOX`, dan `SCAN` secara real-time dengan penyamaran otomatis PII dan token rahasia.
+- **Keamanan Tambahan:** *Fail-closed guard* yang menolak menjalankan secret default `dev-boc-*` di domain publik pada `CI_ENV=production`, serta `RateLimiter` berbasis file (HTTP `429`) untuk `/auth/login`, `/panel`, `/checkout`, dan `/tiket-saya`.
+- **Anti-Acara Bodong & Kurasi:** Pengajuan acara baru dari `ORGANIZER` wajib mencantumkan nomor surat izin / referensi proposal (`permit_ref`) dan otomatis masuk status `PENDING_REVIEW` (tidak bisa langsung tayang sendiri). Hanya `ADMIN` yang dapat menyetujui (`PUBLISHED`) atau menolak (`REJECTED`, wajib disertai `review_note`). Penonaktifan penyelenggara (`is_active = 0`) otomatis memblokir login akun terkait, menyembunyikan acara dari katalog publik, dan menahan checkout baru tanpa menghilangkan akses e-tiket bagi pembeli yang sudah lunas.
 
 ## Arsitektur Singkat
 
@@ -85,8 +87,12 @@ Seed bawaan pada [`database/tiketsync.sql`](database/tiketsync.sql):
 
 | Peran | Username | Password | Rute Utama |
 |---|---|---|---|
-| Administrator | `admin` | `AdminExpo2027!` | `/admin`, `/admin/events`, `/admin/mailbox`, `/syncpay/console`, `/gate/scanner` |
-| Petugas Gate | `gate` | `GateExpo2027!` | `/gate/scanner`, `/xray` |
+| Administrator | `admin` | `AdminExpo2027!` | `/admin`, `/admin/events`, `/admin/organizers`, `/admin/mailbox`, `/syncpay/console`, `/gate/scanner` |
+| Penyelenggara (BEM Fakultas) | `eo_bem` | `EoBem2027!` | `/admin`, `/admin/events`, `/gate/scanner` (terbatas acara BEM) |
+| Penyelenggara (HMTI Kampus) | `eo_hmti` | `EoHmti2027!` | `/admin`, `/admin/events`, `/gate/scanner` (terbatas acara HMTI) |
+| Petugas Gate (Global) | `gate` | `GateExpo2027!` | `/gate/scanner`, `/xray` |
+
+> Untuk basis data lama yang sudah terisi pesanan, jalankan migrasi inkremental [`database/migrations/2026_12_26_add_organizers.sql`](database/migrations/2026_12_26_add_organizers.sql) lalu [`database/migrations/2026_12_26_add_event_review.sql`](database/migrations/2026_12_26_add_event_review.sql) alih-alih impor ulang `tiketsync.sql`.
 
 Pembeli (*buyer*) tidak memerlukan akun atau login.
 
@@ -110,9 +116,9 @@ Pembeli (*buyer*) tidak memerlukan akun atau login.
        'ORDER_ACCESS_SECRET' => 'ganti-secret-order-access-lokal',
    );
    ```
-5. Buka aplikasi di browser: `/` (katalog), `/xray` (monitor EAI), `/auth/login` (staf).
+5. Buka aplikasi di browser: `/` (katalog pembeli), `/tiket-saya` (daftar e-tiket pembeli), `/panel` (portal login staf), `/panel/xray` (monitor EAI).
 
-> **Catatan Zero-Config & Produksi:** Pada `localhost` (paket `.zip` BOC), aplikasi berjalan *zero-config* memakai nilai simulasi bawaan di [`application/config/tiketsync.php`](application/config/tiketsync.php). Pada VPS produksi, **wajib** timpa seluruh secret dengan nilai acak unik melalui environment variable pool PHP-FPM.
+> **Catatan Zero-Config & Produksi:** Pada `localhost` / `127.0.0.1` (paket `.zip` BOC), aplikasi berjalan *zero-config* memakai nilai simulasi bawaan di [`application/config/tiketsync.php`](application/config/tiketsync.php). Pada VPS produksi (`CI_ENV=production` di domain publik), aplikasi **menolak berjalan** jika salah satu secret masih menggunakan nilai default `dev-boc-*` — wajib timpa seluruh secret serta parameter opsional (`PLATFORM_FEE_PERCENT`, `TAX_PERCENT`, `PAYMENT_FLAT_FEE_IDR`, `SYNCPAY_AUTO_SETTLE_SECONDS`) melalui environment variable pool PHP-FPM.
 
 ## Kompatibilitas Runtime
 
@@ -136,7 +142,7 @@ php tests/concurrency/stress_3port_demo.php
 ```
 
 Ringkasan hasil terukur terakhir (PHP `7.4.33`, MySQL `5.7.44`):
-- `tests/run_all.php`: **8/8 suite lulus (684 assertions, 0 gagal)**.
+- `tests/run_all.php`: **8/8 suite lulus (831 assertions, 0 gagal)**.
 - `tests/concurrency/stress_3port_demo.php`: **35 assertions, 0 gagal**:
   - *War tiket* (20 checkout serentak berebut sisa 3 kursi): **3/20 OK (`201`), 17 ditolak (`409`), `held_quota = 3`, `sold_quota = 0`, wall `995 ms`**.
   - *Webhook attack* (5 duplikat `PAYMENT_PAID` + 1 tampered HMAC): **1 `processed` (`200`), 4 `duplicate_ignored` (`200`), 1 tampered ditolak (`401`), tiket `2/2`, wall `363 ms`**.
@@ -157,7 +163,7 @@ TiketSync/
 │   ├── models/                # 4 model terisolasi: Core_model, Syncpay_model, Gate_model, Eai_model
 │   └── views/                 # Layout stage_pass & mission_control, buyer, syncpay, gate, admin, xray
 ├── assets/                    # CSS tokens/app, JS checkout/scanner/order-pass/xray, html5-qrcode offline
-├── database/tiketsync.sql     # Skema portabel 11 tabel InnoDB + seed demo Jan 2027
+├── database/tiketsync.sql     # Skema portabel 12 tabel InnoDB + seed demo Jan 2027
 ├── deploy/                    # Konfigurasi Nginx, PHP-FPM, X-Banner 60x160 cm, PPT UAS 11 slide
 ├── docs/                      # ARCHITECTURE, API_REFERENCE, DATABASE_SCHEMA, DEPLOYMENT_AND_TESTING, ADR
 ├── system/                    # CodeIgniter 3.1.13 (patched #[AllowDynamicProperties] untuk PHP 8.2+)

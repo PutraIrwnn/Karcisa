@@ -54,6 +54,12 @@ $this->load->view('layouts/stage_pass', array(
 							<?php echo ts_icon('pin', 16); ?>
 							<span><?php echo htmlspecialchars((string) $event['venue'], ENT_QUOTES, 'UTF-8'); ?></span>
 						</li>
+						<?php if ( ! empty($event['organizer_name'])): ?>
+							<li class="meta-item">
+								<?php echo ts_icon('shield', 16); ?>
+								<span>Diselenggarakan oleh <?php echo htmlspecialchars((string) $event['organizer_name'], ENT_QUOTES, 'UTF-8'); ?> (terverifikasi)</span>
+							</li>
+						<?php endif; ?>
 					</ul>
 					<?php if ( ! empty($event['description'])): ?>
 						<p class="event-hero-desc"><?php echo htmlspecialchars((string) $event['description'], ENT_QUOTES, 'UTF-8'); ?></p>
@@ -192,6 +198,7 @@ $this->load->view('layouts/stage_pass', array(
 							<dd data-summary-total><?php echo htmlspecialchars(ts_format_idr($initialPrice), ENT_QUOTES, 'UTF-8'); ?></dd>
 						</div>
 					</dl>
+					<p class="field-hint" style="margin: var(--space-2) 0 0;">Harga tiket sudah termasuk komponen biaya layanan dan pajak hiburan simulasi.</p>
 
 					<div class="stack-sm" style="margin-top: var(--space-5);">
 						<button type="submit" class="btn btn-primary btn-block"<?php echo $hasAvailable ? '' : ' disabled'; ?>>Pesan dan tahan kuota</button>

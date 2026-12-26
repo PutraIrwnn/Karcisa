@@ -372,6 +372,7 @@ file_put_contents($routerFile, $routerCode);
 
 $childEnv = build_child_env(array(
 	'CI_ENV' => 'production',
+	'CHECKOUT_RATE_LIMIT_PER_MIN' => '0',
 	'INTERNAL_TRANSPORT' => 'curl',
 	'INTERNAL_BASE_URL' => '',
 	'SERVICE_BASE_URL_CORE' => $coreUrl,

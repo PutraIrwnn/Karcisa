@@ -68,6 +68,7 @@ $env = array_merge($baseEnv, array(
 	'ORDER_ACCESS_SECRET' => $orderAccessSecret,
 	'APP_QR_SECRET' => $qrSecret,
 	'INTERNAL_TRANSPORT' => 'local',
+	'SYNCPAY_ALLOW_DIRECT_CONFIRM' => '1',
 	'CI_ENV' => 'testing',
 ));
 
@@ -343,6 +344,8 @@ if ($serverUp)
 	$dashResp = t7_http('GET', $baseUrl . '/admin', array(), '', $adminJar);
 	ts_assert_eq(200, $dashResp['status'], 'ADMIN can access GET /admin');
 	t7_assert_mission_control_clean($dashResp['body'], 'Admin Dashboard', $baseUrl);
+	ts_assert(strpos($dashResp['body'], 'id="finance-simulator"') !== false && strpos($dashResp['body'], 'sim_fee_percent') !== false && strpos($dashResp['body'], 'sim_tax_percent') !== false, 'Admin Dashboard: renders interactive revenue, fee & tax simulator');
+	ts_assert(strpos($dashResp['body'], 'Soundwave Campus Fest 2027') !== false && strpos($dashResp['body'], 'Bersih diterima') !== false, 'Admin Dashboard: renders per-event revenue breakdown table');
 
 	$syncConsoleResp = t7_http('GET', $baseUrl . '/syncpay/console', array(), '', $adminJar);
 	ts_assert_eq(200, $syncConsoleResp['status'], 'ADMIN can access GET /syncpay/console');
@@ -661,6 +664,203 @@ if ($serverUp)
 	ts_assert_eq(405, $getLogoutResp['status'], 'GET /auth/logout is rejected with 405 method_not_allowed');
 	$stillLoggedIn = t7_http('GET', $baseUrl . '/admin', array(), '', $adminJar);
 	ts_assert_eq(200, $stillLoggedIn['status'], 'Rejected GET /auth/logout preserves active ADMIN session');
+
+	// ADMIN-only organizer management page + UI hygiene
+	$orgPage = t7_http('GET', $baseUrl . '/admin/organizers', array(), '', $adminJar);
+	ts_assert_eq(200, $orgPage['status'], 'ADMIN can open /admin/organizers');
+	t7_assert_mission_control_clean($orgPage['body'], 'Admin Organizers', $baseUrl);
+	ts_assert(strpos($orgPage['body'], 'BEM Fakultas') !== false && strpos($orgPage['body'], 'HMTI Kampus') !== false, 'Admin Organizers lists seeded organizers');
+
+	// ORGANIZER RBAC & strict data isolation (eo_bem owns BEM Fakultas, must NOT manage HMTI Kampus)
+	$eoLoginGet = t7_http('GET', $baseUrl . '/auth/login', array(), '', array());
+	$eoJar = t7_extract_cookies($eoLoginGet['headers']);
+	$eoCsrf = t7_extract_csrf($eoLoginGet['body']);
+	$eoLoginPost = t7_http(
+		'POST',
+		$baseUrl . '/auth/login',
+		array('Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $eoCsrf, 'username' => 'eo_bem', 'password' => 'EoBem2027!')),
+		$eoJar
+	);
+	$eoJar = array_merge($eoJar, t7_extract_cookies($eoLoginPost['headers']));
+	ts_assert_eq(302, $eoLoginPost['status'], 'ORGANIZER eo_bem login redirects with 302');
+
+	$eoDash = t7_http('GET', $baseUrl . '/admin', array(), '', $eoJar);
+	ts_assert_eq(200, $eoDash['status'], 'ORGANIZER eo_bem can open /admin dashboard');
+	t7_assert_mission_control_clean($eoDash['body'], 'Organizer Dashboard', $baseUrl);
+	ts_assert(strpos($eoDash['body'], 'Soundwave Campus Fest 2027') !== false, 'ORGANIZER eo_bem sees own event on dashboard');
+	ts_assert(strpos($eoDash['body'], 'Tech Integration Summit 2027') === false, 'ORGANIZER eo_bem does NOT see HMTI event on dashboard');
+
+	$eoEvents = t7_http('GET', $baseUrl . '/admin/events', array(), '', $eoJar);
+	ts_assert_eq(200, $eoEvents['status'], 'ORGANIZER eo_bem can open /admin/events');
+	t7_assert_mission_control_clean($eoEvents['body'], 'Organizer Events', $baseUrl);
+	ts_assert(strpos($eoEvents['body'], 'Soundwave Campus Fest 2027') !== false, 'ORGANIZER eo_bem sees BEM event in /admin/events');
+	ts_assert(strpos($eoEvents['body'], 'Tech Integration Summit 2027') === false, 'ORGANIZER eo_bem does NOT see HMTI event in /admin/events');
+
+	// Forbidden platform-only routes for ORGANIZER
+	ts_assert_eq(403, t7_http('GET', $baseUrl . '/admin/organizers', array(), '', $eoJar)['status'], 'ORGANIZER is blocked (403) from /admin/organizers');
+	ts_assert_eq(403, t7_http('GET', $baseUrl . '/admin/mailbox', array(), '', $eoJar)['status'], 'ORGANIZER is blocked (403) from /admin/mailbox');
+	ts_assert_eq(403, t7_http('GET', $baseUrl . '/syncpay/console', array(), '', $eoJar)['status'], 'ORGANIZER is blocked (403) from /syncpay/console');
+
+	// Cross-organizer event status & tier creation blocked (HMTI event id=2)
+	$eoDashCsrf = t7_extract_csrf($eoEvents['body']);
+	$crossStatus = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/2/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $eoDashCsrf, 'status' => 'CLOSED')),
+		$eoJar
+	);
+	ts_assert_eq(403, $crossStatus['status'], 'ORGANIZER eo_bem is blocked (403) from modifying HMTI event status');
+	$crossTier = t7_http(
+		'POST',
+		$baseUrl . '/admin/tiers/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $eoDashCsrf, 'event_id' => 2, 'name' => 'Hack Tier', 'price_idr' => 10000, 'total_quota' => 5)),
+		$eoJar
+	);
+	ts_assert_eq(403, $crossTier['status'], 'ORGANIZER eo_bem is blocked (403) from adding tier to HMTI event');
+
+	// ORGANIZER scanner is scoped strictly to own events
+	$eoScanner = t7_http('GET', $baseUrl . '/gate/scanner', array(), '', $eoJar);
+	ts_assert_eq(200, $eoScanner['status'], 'ORGANIZER eo_bem can open /gate/scanner');
+	ts_assert(strpos($eoScanner['body'], 'soundwave-campus-fest-2027') !== false, 'ORGANIZER scanner includes own BEM event');
+	ts_assert(strpos($eoScanner['body'], 'tech-integration-summit-2027') === false, 'ORGANIZER scanner excludes HMTI event');
+	$eoScanCsrf = t7_extract_csrf($eoScanner['body']);
+	$crossScan = t7_http(
+		'POST',
+		$baseUrl . '/gate/api/v1/checkin',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $eoScanCsrf, 'qr_token' => $ticket2Token, 'event_ref' => 'tech-integration-summit-2027')),
+		$eoJar
+	);
+	ts_assert_eq(403, $crossScan['status'], 'ORGANIZER eo_bem is blocked (403) from scanning HMTI event');
+
+	// Anti-fake-event curation workflow: permit_ref required, forced PENDING_REVIEW, ADMIN-only approve/reject
+	$noPermitEv = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $eoDashCsrf,
+			'title' => 'Konser Bodong Tanpa Izin',
+			'venue' => 'Lapangan Timur',
+			'event_date' => '2027-02-20T19:00',
+			'description' => 'Acara uji tanpa nomor surat izin.',
+			'banner_theme' => 'cobalt',
+			'status' => 'PUBLISHED',
+		)),
+		$eoJar
+	);
+	ts_assert_eq(422, $noPermitEv['status'], 'ORGANIZER event creation without permit_ref returns 422');
+
+	$pendingEv = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/create',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array(
+			'tiketsync_csrf' => $eoDashCsrf,
+			'title' => 'Festival Musik Kurasi 2027',
+			'slug' => 'festival-musik-kurasi-2027',
+			'venue' => 'Lapangan Tengah Kampus',
+			'event_date' => '2027-02-22T18:30',
+			'description' => 'Festival resmi yang diajukan untuk ditinjau admin.',
+			'banner_theme' => 'amber',
+			'status' => 'PUBLISHED',
+			'permit_ref' => 'SK-BEM/099/II/2027',
+			'tier_name' => 'Presale',
+			'tier_price_idr' => 60000,
+			'tier_total_quota' => 50,
+		)),
+		$eoJar
+	);
+	ts_assert_eq(201, $pendingEv['status'], 'ORGANIZER event submission with permit_ref returns 201');
+	ts_assert_eq('PENDING_REVIEW', (string) ($pendingEv['json']['event']['status'] ?? ''), 'ORGANIZER submission is forced to PENDING_REVIEW even if POST requests PUBLISHED');
+	$pendingEvId = (int) ($pendingEv['json']['event']['id'] ?? 0);
+	ts_assert($pendingEvId > 0, 'Pending review event ID returned');
+
+	$publicWhilePending = t7_http('GET', $baseUrl . '/', array(), '', array());
+	ts_assert(strpos($publicWhilePending['body'], 'Festival Musik Kurasi 2027') === false, 'PENDING_REVIEW event is NOT visible on public catalog');
+
+	$selfApprove = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/' . $pendingEvId . '/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $eoDashCsrf, 'status' => 'PUBLISHED')),
+		$eoJar
+	);
+	ts_assert_eq(403, $selfApprove['status'], 'ORGANIZER cannot self-approve own event to PUBLISHED (403)');
+
+	// Refresh admin CSRF and test REJECTED (requires review_note) -> PUBLISHED
+	$adminEvFresh = t7_http('GET', $baseUrl . '/admin/events', array(), '', $adminJar);
+	$adminEvCsrf = t7_extract_csrf($adminEvFresh['body']);
+	$rejectNoNote = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/' . $pendingEvId . '/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $adminEvCsrf, 'status' => 'REJECTED', 'review_note' => '')),
+		$adminJar
+	);
+	ts_assert_eq(422, $rejectNoNote['status'], 'ADMIN rejecting event without review_note returns 422');
+
+	$rejectOk = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/' . $pendingEvId . '/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $adminEvCsrf, 'status' => 'REJECTED', 'review_note' => 'Lampiran izin belum terbaca jelas.')),
+		$adminJar
+	);
+	ts_assert_eq(200, $rejectOk['status'], 'ADMIN rejecting event with review_note returns 200');
+	$eoEventsAfterReject = t7_http('GET', $baseUrl . '/admin/events', array(), '', $eoJar);
+	ts_assert(strpos($eoEventsAfterReject['body'], 'Lampiran izin belum terbaca jelas.') !== false, 'ORGANIZER sees ADMIN rejection note in /admin/events');
+
+	$approveOk = t7_http(
+		'POST',
+		$baseUrl . '/admin/events/' . $pendingEvId . '/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $adminEvCsrf, 'status' => 'PUBLISHED', 'review_note' => 'Surat izin sudah diverifikasi.')),
+		$adminJar
+	);
+	ts_assert_eq(200, $approveOk['status'], 'ADMIN approving event to PUBLISHED returns 200');
+	$publicAfterApprove = t7_http('GET', $baseUrl . '/', array(), '', array());
+	ts_assert(strpos($publicAfterApprove['body'], 'Festival Musik Kurasi 2027') !== false, 'Approved event now appears on public catalog');
+
+	// Organizer kill-switch: disabling HMTI blocks eo_hmti login AND hides HMTI events from public catalog
+	$adminOrgPage = t7_http('GET', $baseUrl . '/admin/organizers', array(), '', $adminJar);
+	$adminOrgCsrf = t7_extract_csrf($adminOrgPage['body']);
+	$disableHmti = t7_http(
+		'POST',
+		$baseUrl . '/admin/organizers/2/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $adminOrgCsrf, 'is_active' => 0)),
+		$adminJar
+	);
+	ts_assert_eq(200, $disableHmti['status'], 'ADMIN disables HMTI Kampus organizer (200)');
+
+	$hmtiLoginGet = t7_http('GET', $baseUrl . '/auth/login', array(), '', array());
+	$hmtiJar = t7_extract_cookies($hmtiLoginGet['headers']);
+	$hmtiCsrf = t7_extract_csrf($hmtiLoginGet['body']);
+	$hmtiBlocked = t7_http(
+		'POST',
+		$baseUrl . '/auth/login',
+		array('Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $hmtiCsrf, 'username' => 'eo_hmti', 'password' => 'EoHmti2027!')),
+		$hmtiJar
+	);
+	ts_assert_eq(403, $hmtiBlocked['status'], 'Deactivated organizer eo_hmti login is blocked with 403');
+	$publicWhileDisabled = t7_http('GET', $baseUrl . '/', array(), '', array());
+	ts_assert(strpos($publicWhileDisabled['body'], 'Tech Integration Summit 2027') === false, 'Deactivated organizer events are hidden from public catalog');
+
+	$enableHmti = t7_http(
+		'POST',
+		$baseUrl . '/admin/organizers/2/status',
+		array('Accept' => 'application/json', 'Content-Type' => 'application/x-www-form-urlencoded'),
+		http_build_query(array('tiketsync_csrf' => $adminOrgCsrf, 'is_active' => 1)),
+		$adminJar
+	);
+	ts_assert_eq(200, $enableHmti['status'], 'ADMIN reactivates HMTI Kampus organizer (200)');
+	$publicAfterReenable = t7_http('GET', $baseUrl . '/', array(), '', array());
+	ts_assert(strpos($publicAfterReenable['body'], 'Tech Integration Summit 2027') !== false, 'Reactivated organizer events reappear on public catalog');
 
 	$logoutResp = t7_http(
 		'POST',

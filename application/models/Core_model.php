@@ -85,8 +85,13 @@ class Core_model extends TiketSync_Core_model_base
 	public function getPublishedEventsWithTiers(): array
 	{
 		$mysqli = $this->getMysqli();
-		$sql = "SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` "
-			. "FROM `core_events` WHERE `status` = 'PUBLISHED' ORDER BY `event_date` ASC, `id` ASC";
+		$sql = 'SELECT e.`id`, e.`slug`, e.`title`, e.`venue`, e.`event_date`, e.`description`, e.`banner_theme`, e.`status`, '
+			. 'e.`organizer_id`, o.`name` AS `organizer_name`, o.`slug` AS `organizer_slug`, COALESCE(o.`is_active`, 1) AS `organizer_is_active`, '
+			. 'e.`permit_ref`, e.`review_note`, e.`reviewed_by`, e.`reviewed_at`, e.`created_at`, e.`updated_at` '
+			. 'FROM `core_events` e '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = e.`organizer_id` '
+			. "WHERE e.`status` = 'PUBLISHED' AND (e.`organizer_id` IS NULL OR o.`is_active` = 1) "
+			. 'ORDER BY e.`event_date` ASC, e.`id` ASC';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -120,8 +125,12 @@ class Core_model extends TiketSync_Core_model_base
 	public function getPublishedEventWithTiersBySlug(string $slug): ?array
 	{
 		$mysqli = $this->getMysqli();
-		$sql = "SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` "
-			. "FROM `core_events` WHERE `slug` = ? AND `status` = 'PUBLISHED' LIMIT 1";
+		$sql = 'SELECT e.`id`, e.`slug`, e.`title`, e.`venue`, e.`event_date`, e.`description`, e.`banner_theme`, e.`status`, '
+			. 'e.`organizer_id`, o.`name` AS `organizer_name`, o.`slug` AS `organizer_slug`, COALESCE(o.`is_active`, 1) AS `organizer_is_active`, '
+			. 'e.`permit_ref`, e.`review_note`, e.`reviewed_by`, e.`reviewed_at`, e.`created_at`, e.`updated_at` '
+			. 'FROM `core_events` e '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = e.`organizer_id` '
+			. "WHERE e.`slug` = ? AND e.`status` = 'PUBLISHED' AND (e.`organizer_id` IS NULL OR o.`is_active` = 1) LIMIT 1";
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -146,8 +155,12 @@ class Core_model extends TiketSync_Core_model_base
 	public function getEventById(int $eventId): ?array
 	{
 		$mysqli = $this->getMysqli();
-		$sql = 'SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` '
-			. 'FROM `core_events` WHERE `id` = ? LIMIT 1';
+		$sql = 'SELECT e.`id`, e.`slug`, e.`title`, e.`venue`, e.`event_date`, e.`description`, e.`banner_theme`, e.`status`, '
+			. 'e.`organizer_id`, o.`name` AS `organizer_name`, o.`slug` AS `organizer_slug`, COALESCE(o.`is_active`, 1) AS `organizer_is_active`, '
+			. 'e.`permit_ref`, e.`review_note`, e.`reviewed_by`, e.`reviewed_at`, e.`created_at`, e.`updated_at` '
+			. 'FROM `core_events` e '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = e.`organizer_id` '
+			. 'WHERE e.`id` = ? LIMIT 1';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -687,16 +700,29 @@ class Core_model extends TiketSync_Core_model_base
 
 	/**
 	 * Fetch all events (including DRAFT/CLOSED) with nested tiers for internal service consumers.
+	 * Optional $organizerId scopes results strictly to a single organizer.
 	 */
-	public function getAllEventsWithTiers(): array
+	public function getAllEventsWithTiers(?int $organizerId = null): array
 	{
 		$mysqli = $this->getMysqli();
-		$sql = 'SELECT `id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `created_at`, `updated_at` '
-			. 'FROM `core_events` ORDER BY `event_date` ASC, `id` ASC';
+		$sql = 'SELECT e.`id`, e.`slug`, e.`title`, e.`venue`, e.`event_date`, e.`description`, e.`banner_theme`, e.`status`, '
+			. 'e.`organizer_id`, o.`name` AS `organizer_name`, o.`slug` AS `organizer_slug`, COALESCE(o.`is_active`, 1) AS `organizer_is_active`, '
+			. 'e.`permit_ref`, e.`review_note`, e.`reviewed_by`, e.`reviewed_at`, e.`created_at`, e.`updated_at` '
+			. 'FROM `core_events` e '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = e.`organizer_id` ';
+		if ($organizerId !== null && $organizerId > 0)
+		{
+			$sql .= 'WHERE e.`organizer_id` = ? ';
+		}
+		$sql .= 'ORDER BY e.`event_date` ASC, e.`id` ASC';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
 			throw new RuntimeException('Failed preparing all events query: ' . $mysqli->error);
+		}
+		if ($organizerId !== null && $organizerId > 0)
+		{
+			$stmt->bind_param('i', $organizerId);
 		}
 		$events = $this->fetchEventRows($stmt);
 		$stmt->close();
@@ -949,10 +975,12 @@ class Core_model extends TiketSync_Core_model_base
 
 	/**
 	 * Aggregate KPI summary strictly from core_* tables.
+	 * Optional $organizerId scopes metrics strictly to one organizer.
 	 */
-	public function getSummaryMetrics(): array
+	public function getSummaryMetrics(?int $organizerId = null): array
 	{
 		$mysqli = $this->getMysqli();
+		$scoped = ($organizerId !== null && $organizerId > 0);
 		$summary = array(
 			'events_total' => 0,
 			'events_published' => 0,
@@ -969,68 +997,209 @@ class Core_model extends TiketSync_Core_model_base
 			'gross_revenue_idr' => 0,
 		);
 
-		$res = $mysqli->query('SELECT `status`, COUNT(*) AS `cnt` FROM `core_events` GROUP BY `status`');
-		if ($res)
+		$sqlEv = $scoped
+			? 'SELECT `status`, COUNT(*) AS `cnt` FROM `core_events` WHERE `organizer_id` = ? GROUP BY `status`'
+			: 'SELECT `status`, COUNT(*) AS `cnt` FROM `core_events` GROUP BY `status`';
+		$stmt = $mysqli->prepare($sqlEv);
+		if ($stmt !== false)
 		{
-			while ($row = $res->fetch_assoc())
+			if ($scoped)
 			{
-				$cnt = (int) $row['cnt'];
-				$summary['events_total'] += $cnt;
-				if ($row['status'] === 'PUBLISHED')
+				$stmt->bind_param('i', $organizerId);
+			}
+			$stmt->execute();
+			$stmt->store_result();
+			$st = '';
+			$cnt = 0;
+			$stmt->bind_result($st, $cnt);
+			while ($stmt->fetch())
+			{
+				$c = (int) $cnt;
+				$summary['events_total'] += $c;
+				if ($st === 'PUBLISHED')
 				{
-					$summary['events_published'] = $cnt;
+					$summary['events_published'] = $c;
 				}
 			}
-			$res->free();
+			$stmt->close();
 		}
 
-		$res = $mysqli->query('SELECT COALESCE(SUM(`total_quota`),0) AS `tq`, COALESCE(SUM(`held_quota`),0) AS `hq`, COALESCE(SUM(`sold_quota`),0) AS `sq` FROM `core_ticket_tiers`');
-		if ($res)
+		$sqlTier = $scoped
+			? 'SELECT COALESCE(SUM(t.`total_quota`),0), COALESCE(SUM(t.`held_quota`),0), COALESCE(SUM(t.`sold_quota`),0) '
+				. 'FROM `core_ticket_tiers` t INNER JOIN `core_events` e ON e.`id` = t.`event_id` WHERE e.`organizer_id` = ?'
+			: 'SELECT COALESCE(SUM(`total_quota`),0), COALESCE(SUM(`held_quota`),0), COALESCE(SUM(`sold_quota`),0) FROM `core_ticket_tiers`';
+		$stmt = $mysqli->prepare($sqlTier);
+		if ($stmt !== false)
 		{
-			if ($row = $res->fetch_assoc())
+			if ($scoped)
 			{
-				$summary['total_quota'] = (int) $row['tq'];
-				$summary['held_quota'] = (int) $row['hq'];
-				$summary['sold_quota'] = (int) $row['sq'];
+				$stmt->bind_param('i', $organizerId);
 			}
-			$res->free();
+			$stmt->execute();
+			$stmt->store_result();
+			$tq = 0;
+			$hq = 0;
+			$sq = 0;
+			$stmt->bind_result($tq, $hq, $sq);
+			if ($stmt->fetch())
+			{
+				$summary['total_quota'] = (int) $tq;
+				$summary['held_quota'] = (int) $hq;
+				$summary['sold_quota'] = (int) $sq;
+			}
+			$stmt->close();
 		}
 
-		$res = $mysqli->query('SELECT `status`, COUNT(*) AS `cnt`, COALESCE(SUM(`total_amount_idr`),0) AS `amt` FROM `core_orders` GROUP BY `status`');
-		if ($res)
+		$sqlOrd = $scoped
+			? 'SELECT o.`status`, COUNT(*), COALESCE(SUM(o.`total_amount_idr`),0) '
+				. 'FROM `core_orders` o INNER JOIN `core_events` e ON e.`id` = o.`event_id` WHERE e.`organizer_id` = ? GROUP BY o.`status`'
+			: 'SELECT `status`, COUNT(*), COALESCE(SUM(`total_amount_idr`),0) FROM `core_orders` GROUP BY `status`';
+		$stmt = $mysqli->prepare($sqlOrd);
+		if ($stmt !== false)
 		{
-			while ($row = $res->fetch_assoc())
+			if ($scoped)
 			{
-				$cnt = (int) $row['cnt'];
-				$summary['orders_total'] += $cnt;
-				switch ($row['status'])
+				$stmt->bind_param('i', $organizerId);
+			}
+			$stmt->execute();
+			$stmt->store_result();
+			$st = '';
+			$cnt = 0;
+			$amt = 0;
+			$stmt->bind_result($st, $cnt, $amt);
+			while ($stmt->fetch())
+			{
+				$c = (int) $cnt;
+				$summary['orders_total'] += $c;
+				switch ($st)
 				{
 					case 'HELD':
-						$summary['orders_held'] = $cnt;
+						$summary['orders_held'] = $c;
 						break;
 					case 'PAID':
-						$summary['orders_paid'] = $cnt;
-						$summary['gross_revenue_idr'] += (int) $row['amt'];
+						$summary['orders_paid'] = $c;
+						$summary['gross_revenue_idr'] += (int) $amt;
 						break;
 					case 'PAID_PENDING_FULFILLMENT':
-						$summary['orders_pending_fulfillment'] = $cnt;
-						$summary['gross_revenue_idr'] += (int) $row['amt'];
+						$summary['orders_pending_fulfillment'] = $c;
+						$summary['gross_revenue_idr'] += (int) $amt;
 						break;
 					case 'PAID_LATE_CONFLICT':
-						$summary['orders_late_conflict'] = $cnt;
+						$summary['orders_late_conflict'] = $c;
 						break;
 					case 'EXPIRED':
-						$summary['orders_expired'] = $cnt;
+						$summary['orders_expired'] = $c;
 						break;
 					case 'CANCELLED':
-						$summary['orders_cancelled'] = $cnt;
+						$summary['orders_cancelled'] = $c;
 						break;
 				}
 			}
-			$res->free();
+			$stmt->close();
 		}
 
 		return $summary;
+	}
+
+	/**
+	 * Per-event ticket sales and gross revenue strictly from core_* tables.
+	 * Counts PAID and PAID_PENDING_FULFILLMENT orders (matching getSummaryMetrics()).
+	 *
+	 * @return array<int,array<string,mixed>>
+	 */
+	public function getRevenueByEvent(?int $organizerId = null): array
+	{
+		$mysqli = $this->getMysqli();
+		$scoped = ($organizerId !== null && $organizerId > 0);
+		$rowsById = array();
+
+		$sqlEvents = 'SELECT e.`id`, e.`slug`, e.`title`, e.`status`, e.`organizer_id`, o.`name` AS `organizer_name`, '
+			. 'COALESCE(SUM(t.`total_quota`), 0) AS `total_quota`, '
+			. 'COALESCE(SUM(t.`held_quota`), 0) AS `held_quota`, '
+			. 'COALESCE(SUM(t.`sold_quota`), 0) AS `sold_quota` '
+			. 'FROM `core_events` e '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = e.`organizer_id` '
+			. 'LEFT JOIN `core_ticket_tiers` t ON t.`event_id` = e.`id` ';
+		if ($scoped)
+		{
+			$sqlEvents .= 'WHERE e.`organizer_id` = ? ';
+		}
+		$sqlEvents .= 'GROUP BY e.`id`, e.`slug`, e.`title`, e.`status`, e.`organizer_id`, o.`name` '
+			. 'ORDER BY e.`event_date` ASC, e.`id` ASC';
+		$stmtEv = $mysqli->prepare($sqlEvents);
+		if ($stmtEv !== false)
+		{
+			if ($scoped)
+			{
+				$stmtEv->bind_param('i', $organizerId);
+			}
+			$stmtEv->execute();
+			$stmtEv->store_result();
+			$evId = 0;
+			$slug = '';
+			$title = '';
+			$status = '';
+			$orgId = null;
+			$orgName = null;
+			$tq = 0;
+			$hq = 0;
+			$sq = 0;
+			$stmtEv->bind_result($evId, $slug, $title, $status, $orgId, $orgName, $tq, $hq, $sq);
+			while ($stmtEv->fetch())
+			{
+				$id = (int) $evId;
+				$rowsById[$id] = array(
+					'event_id' => $id,
+					'slug' => (string) $slug,
+					'title' => (string) $title,
+					'status' => (string) $status,
+					'organizer_id' => $orgId !== null ? (int) $orgId : null,
+					'organizer_name' => $orgName !== null ? (string) $orgName : null,
+					'total_quota' => (int) $tq,
+					'held_quota' => (int) $hq,
+					'sold_quota' => (int) $sq,
+					'paid_orders' => 0,
+					'gross_revenue_idr' => 0,
+				);
+			}
+			$stmtEv->close();
+		}
+
+		$sqlOrders = "SELECT ord.`event_id`, COUNT(*), COALESCE(SUM(ord.`total_amount_idr`), 0) "
+			. "FROM `core_orders` ord "
+			. "INNER JOIN `core_events` e ON e.`id` = ord.`event_id` "
+			. "WHERE ord.`status` IN ('PAID', 'PAID_PENDING_FULFILLMENT') ";
+		if ($scoped)
+		{
+			$sqlOrders .= 'AND e.`organizer_id` = ? ';
+		}
+		$sqlOrders .= 'GROUP BY ord.`event_id`';
+		$stmtOrd = $mysqli->prepare($sqlOrders);
+		if ($stmtOrd !== false)
+		{
+			if ($scoped)
+			{
+				$stmtOrd->bind_param('i', $organizerId);
+			}
+			$stmtOrd->execute();
+			$stmtOrd->store_result();
+			$oEvId = 0;
+			$paidCnt = 0;
+			$grossAmt = 0;
+			$stmtOrd->bind_result($oEvId, $paidCnt, $grossAmt);
+			while ($stmtOrd->fetch())
+			{
+				$evId = (int) $oEvId;
+				if (isset($rowsById[$evId]))
+				{
+					$rowsById[$evId]['paid_orders'] = (int) $paidCnt;
+					$rowsById[$evId]['gross_revenue_idr'] = (int) $grossAmt;
+				}
+			}
+			$stmtOrd->close();
+		}
+
+		return array_values($rowsById);
 	}
 
 	/**
@@ -1039,8 +1208,11 @@ class Core_model extends TiketSync_Core_model_base
 	public function getStaffByUsername(string $username): ?array
 	{
 		$mysqli = $this->getMysqli();
-		$sql = 'SELECT `id`, `username`, `full_name`, `password_hash`, `role`, `is_active`, `created_at` '
-			. 'FROM `core_staff_users` WHERE `username` = ? LIMIT 1';
+		$sql = 'SELECT s.`id`, s.`username`, s.`full_name`, s.`password_hash`, s.`role`, '
+			. 's.`organizer_id`, o.`name` AS `organizer_name`, o.`is_active` AS `organizer_is_active`, s.`is_active`, s.`created_at` '
+			. 'FROM `core_staff_users` s '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = s.`organizer_id` '
+			. 'WHERE s.`username` = ? LIMIT 1';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -1059,9 +1231,12 @@ class Core_model extends TiketSync_Core_model_base
 		$fullName = '';
 		$passwordHash = '';
 		$role = '';
+		$organizerId = null;
+		$organizerName = null;
+		$organizerIsActive = null;
 		$isActive = 0;
 		$createdAt = '';
-		$stmt->bind_result($id, $uname, $fullName, $passwordHash, $role, $isActive, $createdAt);
+		$stmt->bind_result($id, $uname, $fullName, $passwordHash, $role, $organizerId, $organizerName, $organizerIsActive, $isActive, $createdAt);
 
 		$row = null;
 		if ($stmt->fetch())
@@ -1072,6 +1247,9 @@ class Core_model extends TiketSync_Core_model_base
 				'full_name' => (string) $fullName,
 				'password_hash' => (string) $passwordHash,
 				'role' => (string) $role,
+				'organizer_id' => $organizerId !== null ? (int) $organizerId : null,
+				'organizer_name' => $organizerName !== null ? (string) $organizerName : null,
+				'organizer_is_active' => $organizerIsActive !== null ? (int) $organizerIsActive : 1,
 				'is_active' => (int) $isActive,
 				'created_at' => (string) $createdAt,
 			);
@@ -1079,6 +1257,206 @@ class Core_model extends TiketSync_Core_model_base
 		$stmt->close();
 
 		return $row;
+	}
+
+	/**
+	 * Fetch all organizers with event and staff counts.
+	 */
+	public function getAllOrganizersWithStats(): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT o.`id`, o.`slug`, o.`name`, o.`contact_email`, o.`phone`, o.`description`, o.`is_active`, o.`created_at`, '
+			. '(SELECT COUNT(*) FROM `core_events` e WHERE e.`organizer_id` = o.`id`) AS `event_count`, '
+			. '(SELECT COUNT(*) FROM `core_staff_users` s WHERE s.`organizer_id` = o.`id`) AS `staff_count` '
+			. 'FROM `core_organizers` o ORDER BY o.`name` ASC, o.`id` ASC';
+		$res = $mysqli->query($sql);
+		if ( ! $res)
+		{
+			throw new RuntimeException('Failed loading organizers: ' . $mysqli->error);
+		}
+		$rows = array();
+		while ($row = $res->fetch_assoc())
+		{
+			$rows[] = array(
+				'id' => (int) $row['id'],
+				'slug' => (string) $row['slug'],
+				'name' => (string) $row['name'],
+				'contact_email' => $row['contact_email'] !== null ? (string) $row['contact_email'] : '',
+				'phone' => $row['phone'] !== null ? (string) $row['phone'] : '',
+				'description' => $row['description'] !== null ? (string) $row['description'] : '',
+				'is_active' => (int) $row['is_active'],
+				'created_at' => (string) $row['created_at'],
+				'event_count' => (int) $row['event_count'],
+				'staff_count' => (int) $row['staff_count'],
+			);
+		}
+		$res->free();
+		return $rows;
+	}
+
+	public function getOrganizerById(int $organizerId): ?array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT `id`, `slug`, `name`, `contact_email`, `phone`, `description`, `is_active`, `created_at` '
+			. 'FROM `core_organizers` WHERE `id` = ? LIMIT 1';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing organizer lookup: ' . $mysqli->error);
+		}
+		$stmt->bind_param('i', $organizerId);
+		$stmt->execute();
+		$stmt->store_result();
+		$id = 0;
+		$slug = '';
+		$name = '';
+		$email = null;
+		$phone = null;
+		$desc = null;
+		$active = 0;
+		$createdAt = '';
+		$stmt->bind_result($id, $slug, $name, $email, $phone, $desc, $active, $createdAt);
+		$row = null;
+		if ($stmt->fetch())
+		{
+			$row = array(
+				'id' => (int) $id,
+				'slug' => (string) $slug,
+				'name' => (string) $name,
+				'contact_email' => $email !== null ? (string) $email : '',
+				'phone' => $phone !== null ? (string) $phone : '',
+				'description' => $desc !== null ? (string) $desc : '',
+				'is_active' => (int) $active,
+				'created_at' => (string) $createdAt,
+			);
+		}
+		$stmt->close();
+		return $row;
+	}
+
+	/**
+	 * @throws RuntimeException with code 1062 on duplicate slug
+	 */
+	public function createOrganizer(array $data): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_organizers` (`slug`, `name`, `contact_email`, `phone`, `description`, `is_active`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing core_organizers insert: ' . $mysqli->error);
+		}
+		$slug = (string) $data['slug'];
+		$name = (string) $data['name'];
+		$email = (isset($data['contact_email']) && $data['contact_email'] !== '') ? (string) $data['contact_email'] : null;
+		$phone = (isset($data['phone']) && $data['phone'] !== '') ? (string) $data['phone'] : null;
+		$desc = (isset($data['description']) && $data['description'] !== '') ? (string) $data['description'] : null;
+		$isActive = isset($data['is_active']) ? ((int) $data['is_active'] ? 1 : 0) : 1;
+		$stmt->bind_param('sssssi', $slug, $name, $email, $phone, $desc, $isActive);
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed inserting core_organizers row: ' . $err, $errno);
+		}
+		$newId = (int) $stmt->insert_id;
+		$stmt->close();
+		$org = $this->getOrganizerById($newId);
+		if ($org === null)
+		{
+			throw new RuntimeException('Failed reloading inserted organizer.');
+		}
+		return $org;
+	}
+
+	public function updateOrganizerStatus(int $organizerId, int $isActive): bool
+	{
+		$mysqli = $this->getMysqli();
+		$flag = $isActive ? 1 : 0;
+		$stmt = $mysqli->prepare('UPDATE `core_organizers` SET `is_active` = ? WHERE `id` = ?');
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing organizer status update: ' . $mysqli->error);
+		}
+		$stmt->bind_param('ii', $flag, $organizerId);
+		$ok = $stmt->execute();
+		$stmt->close();
+		return $ok;
+	}
+
+	/**
+	 * Fetch all staff accounts (excluding password hashes) joined with organizer name.
+	 */
+	public function getAllStaffUsers(): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'SELECT s.`id`, s.`username`, s.`full_name`, s.`role`, s.`organizer_id`, '
+			. 'o.`name` AS `organizer_name`, s.`is_active`, s.`created_at` '
+			. 'FROM `core_staff_users` s '
+			. 'LEFT JOIN `core_organizers` o ON o.`id` = s.`organizer_id` '
+			. 'ORDER BY s.`role` ASC, s.`username` ASC';
+		$res = $mysqli->query($sql);
+		if ( ! $res)
+		{
+			throw new RuntimeException('Failed loading staff list: ' . $mysqli->error);
+		}
+		$rows = array();
+		while ($row = $res->fetch_assoc())
+		{
+			$rows[] = array(
+				'id' => (int) $row['id'],
+				'username' => (string) $row['username'],
+				'full_name' => (string) $row['full_name'],
+				'role' => (string) $row['role'],
+				'organizer_id' => $row['organizer_id'] !== null ? (int) $row['organizer_id'] : null,
+				'organizer_name' => $row['organizer_name'] !== null ? (string) $row['organizer_name'] : null,
+				'is_active' => (int) $row['is_active'],
+				'created_at' => (string) $row['created_at'],
+			);
+		}
+		$res->free();
+		return $rows;
+	}
+
+	/**
+	 * Create a staff account (ADMIN, ORGANIZER, or GATE).
+	 *
+	 * @throws RuntimeException with code 1062 on duplicate username
+	 */
+	public function createStaffUser(array $data): array
+	{
+		$mysqli = $this->getMysqli();
+		$sql = 'INSERT INTO `core_staff_users` (`username`, `full_name`, `password_hash`, `role`, `organizer_id`, `is_active`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?)';
+		$stmt = $mysqli->prepare($sql);
+		if ($stmt === false)
+		{
+			throw new RuntimeException('Failed preparing staff insert: ' . $mysqli->error);
+		}
+		$username = (string) $data['username'];
+		$fullName = (string) $data['full_name'];
+		$passwordHash = (string) $data['password_hash'];
+		$role = (string) $data['role'];
+		$organizerId = (isset($data['organizer_id']) && (int) $data['organizer_id'] > 0) ? (int) $data['organizer_id'] : null;
+		$isActive = isset($data['is_active']) ? ((int) $data['is_active'] ? 1 : 0) : 1;
+		$stmt->bind_param('ssssii', $username, $fullName, $passwordHash, $role, $organizerId, $isActive);
+		if ( ! $stmt->execute())
+		{
+			$errno = (int) $stmt->errno;
+			$err = $stmt->error;
+			$stmt->close();
+			throw new RuntimeException('Failed inserting staff user: ' . $err, $errno);
+		}
+		$stmt->close();
+		$created = $this->getStaffByUsername($username);
+		if ($created === null)
+		{
+			throw new RuntimeException('Failed reloading created staff user.');
+		}
+		unset($created['password_hash']);
+		return $created;
 	}
 
 	/**
@@ -1090,8 +1468,8 @@ class Core_model extends TiketSync_Core_model_base
 	{
 		$mysqli = $this->getMysqli();
 		$sql = 'INSERT INTO `core_events` '
-			. '(`slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`) '
-			. 'VALUES (?, ?, ?, ?, ?, ?, ?)';
+			. '(`slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `organizer_id`, `permit_ref`) '
+			. 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -1105,8 +1483,10 @@ class Core_model extends TiketSync_Core_model_base
 		$description = (string) $data['description'];
 		$bannerTheme = (string) ($data['banner_theme'] ?? 'cobalt');
 		$status = (string) ($data['status'] ?? 'PUBLISHED');
+		$organizerId = (isset($data['organizer_id']) && (int) $data['organizer_id'] > 0) ? (int) $data['organizer_id'] : null;
+		$permitRef = (isset($data['permit_ref']) && trim((string) $data['permit_ref']) !== '') ? substr(trim((string) $data['permit_ref']), 0, 120) : null;
 
-		$stmt->bind_param('sssssss', $slug, $title, $venue, $eventDate, $description, $bannerTheme, $status);
+		$stmt->bind_param('sssssssis', $slug, $title, $venue, $eventDate, $description, $bannerTheme, $status, $organizerId, $permitRef);
 		if ( ! $stmt->execute())
 		{
 			$errno = (int) $stmt->errno;
@@ -1127,22 +1507,40 @@ class Core_model extends TiketSync_Core_model_base
 	}
 
 	/**
-	 * Update event publication status (DRAFT, PUBLISHED, CLOSED).
+	 * Update event publication / review status and optional curation audit fields.
 	 */
-	public function updateEventStatus(int $eventId, string $status): bool
+	public function updateEventStatus(int $eventId, string $status, ?array $reviewMeta = null): bool
 	{
-		if ( ! in_array($status, array('DRAFT', 'PUBLISHED', 'CLOSED'), true))
+		if ( ! in_array($status, array('PENDING_REVIEW', 'DRAFT', 'PUBLISHED', 'REJECTED', 'CLOSED'), true))
 		{
 			return false;
 		}
 		$mysqli = $this->getMysqli();
-		$sql = 'UPDATE `core_events` SET `status` = ? WHERE `id` = ?';
-		$stmt = $mysqli->prepare($sql);
-		if ($stmt === false)
+		if (is_array($reviewMeta))
 		{
-			throw new RuntimeException('Failed preparing event status update: ' . $mysqli->error);
+			$sql = 'UPDATE `core_events` SET `status` = ?, `review_note` = ?, `reviewed_by` = ?, `reviewed_at` = ? WHERE `id` = ?';
+			$stmt = $mysqli->prepare($sql);
+			if ($stmt === false)
+			{
+				throw new RuntimeException('Failed preparing event review update: ' . $mysqli->error);
+			}
+			$note = (isset($reviewMeta['review_note']) && trim((string) $reviewMeta['review_note']) !== '')
+				? substr(trim((string) $reviewMeta['review_note']), 0, 500)
+				: null;
+			$reviewedBy = (isset($reviewMeta['reviewed_by']) && (int) $reviewMeta['reviewed_by'] > 0) ? (int) $reviewMeta['reviewed_by'] : null;
+			$reviewedAt = isset($reviewMeta['reviewed_at']) ? (string) $reviewMeta['reviewed_at'] : date('Y-m-d H:i:s');
+			$stmt->bind_param('ssisi', $status, $note, $reviewedBy, $reviewedAt, $eventId);
 		}
-		$stmt->bind_param('si', $status, $eventId);
+		else
+		{
+			$sql = 'UPDATE `core_events` SET `status` = ? WHERE `id` = ?';
+			$stmt = $mysqli->prepare($sql);
+			if ($stmt === false)
+			{
+				throw new RuntimeException('Failed preparing event status update: ' . $mysqli->error);
+			}
+			$stmt->bind_param('si', $status, $eventId);
+		}
 		if ( ! $stmt->execute())
 		{
 			$err = $stmt->error;
@@ -1197,24 +1595,37 @@ class Core_model extends TiketSync_Core_model_base
 
 	/**
 	 * Fetch recent orders joined strictly with core_events and core_ticket_tiers.
+	 * Optional $organizerId scopes orders strictly to one organizer.
 	 */
-	public function getRecentOrders(int $limit = 20): array
+	public function getRecentOrders(int $limit = 20, ?int $organizerId = null): array
 	{
 		$limit = max(1, min(100, $limit));
+		$scoped = ($organizerId !== null && $organizerId > 0);
 		$mysqli = $this->getMysqli();
 		$sql = 'SELECT o.`id`, o.`order_code`, o.`correlation_id`, o.`qty`, o.`total_amount_idr`, '
 			. 'o.`buyer_name`, o.`buyer_email`, o.`status`, o.`hold_expires_at`, o.`paid_at`, o.`created_at`, '
 			. 'e.`title` AS `event_title`, e.`slug` AS `event_slug`, t.`name` AS `tier_name` '
 			. 'FROM `core_orders` o '
 			. 'INNER JOIN `core_events` e ON e.`id` = o.`event_id` '
-			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` '
-			. 'ORDER BY o.`id` DESC LIMIT ?';
+			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` ';
+		if ($scoped)
+		{
+			$sql .= 'WHERE e.`organizer_id` = ? ';
+		}
+		$sql .= 'ORDER BY o.`id` DESC LIMIT ?';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
 			throw new RuntimeException('Failed preparing recent orders query: ' . $mysqli->error);
 		}
-		$stmt->bind_param('i', $limit);
+		if ($scoped)
+		{
+			$stmt->bind_param('ii', $organizerId, $limit);
+		}
+		else
+		{
+			$stmt->bind_param('i', $limit);
+		}
 		$rows = $this->fetchOrderSummaryRows($stmt);
 		$stmt->close();
 		return $rows;
@@ -1222,10 +1633,12 @@ class Core_model extends TiketSync_Core_model_base
 
 	/**
 	 * Fetch orders by exact status (e.g. PAID_LATE_CONFLICT) strictly from core_* tables.
+	 * Optional $organizerId scopes orders strictly to one organizer.
 	 */
-	public function getOrdersByStatus(string $status, int $limit = 20): array
+	public function getOrdersByStatus(string $status, int $limit = 20, ?int $organizerId = null): array
 	{
 		$limit = max(1, min(100, $limit));
+		$scoped = ($organizerId !== null && $organizerId > 0);
 		$mysqli = $this->getMysqli();
 		$sql = 'SELECT o.`id`, o.`order_code`, o.`correlation_id`, o.`qty`, o.`total_amount_idr`, '
 			. 'o.`buyer_name`, o.`buyer_email`, o.`status`, o.`hold_expires_at`, o.`paid_at`, o.`created_at`, '
@@ -1233,13 +1646,25 @@ class Core_model extends TiketSync_Core_model_base
 			. 'FROM `core_orders` o '
 			. 'INNER JOIN `core_events` e ON e.`id` = o.`event_id` '
 			. 'INNER JOIN `core_ticket_tiers` t ON t.`id` = o.`tier_id` '
-			. 'WHERE o.`status` = ? ORDER BY o.`id` DESC LIMIT ?';
+			. 'WHERE o.`status` = ? ';
+		if ($scoped)
+		{
+			$sql .= 'AND e.`organizer_id` = ? ';
+		}
+		$sql .= 'ORDER BY o.`id` DESC LIMIT ?';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
 			throw new RuntimeException('Failed preparing orders-by-status query: ' . $mysqli->error);
 		}
-		$stmt->bind_param('si', $status, $limit);
+		if ($scoped)
+		{
+			$stmt->bind_param('sii', $status, $organizerId, $limit);
+		}
+		else
+		{
+			$stmt->bind_param('si', $status, $limit);
+		}
 		$rows = $this->fetchOrderSummaryRows($stmt);
 		$stmt->close();
 		return $rows;
@@ -1371,6 +1796,14 @@ class Core_model extends TiketSync_Core_model_base
 		$description = '';
 		$bannerTheme = '';
 		$status = '';
+		$organizerId = null;
+		$organizerName = null;
+		$organizerSlug = null;
+		$organizerIsActive = 1;
+		$permitRef = null;
+		$reviewNote = null;
+		$reviewedBy = null;
+		$reviewedAt = null;
 		$createdAt = '';
 		$updatedAt = '';
 
@@ -1383,6 +1816,14 @@ class Core_model extends TiketSync_Core_model_base
 			$description,
 			$bannerTheme,
 			$status,
+			$organizerId,
+			$organizerName,
+			$organizerSlug,
+			$organizerIsActive,
+			$permitRef,
+			$reviewNote,
+			$reviewedBy,
+			$reviewedAt,
 			$createdAt,
 			$updatedAt
 		);
@@ -1399,6 +1840,14 @@ class Core_model extends TiketSync_Core_model_base
 				'description' => (string) $description,
 				'banner_theme' => (string) $bannerTheme,
 				'status' => (string) $status,
+				'organizer_id' => $organizerId !== null ? (int) $organizerId : null,
+				'organizer_name' => $organizerName !== null ? (string) $organizerName : null,
+				'organizer_slug' => $organizerSlug !== null ? (string) $organizerSlug : null,
+				'organizer_is_active' => (int) $organizerIsActive,
+				'permit_ref' => $permitRef !== null ? (string) $permitRef : '',
+				'review_note' => $reviewNote !== null ? (string) $reviewNote : '',
+				'reviewed_by' => $reviewedBy !== null ? (int) $reviewedBy : null,
+				'reviewed_at' => $reviewedAt !== null ? (string) $reviewedAt : null,
 				'created_at' => (string) $createdAt,
 				'updated_at' => (string) $updatedAt,
 			);

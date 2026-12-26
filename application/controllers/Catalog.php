@@ -9,6 +9,7 @@ require_once APPPATH . 'libraries/tiketsync/InternalHttpClient.php';
 require_once APPPATH . 'libraries/tiketsync/PaymentGatewaySeam.php';
 require_once APPPATH . 'libraries/tiketsync/SyncPayLocalAdapter.php';
 require_once APPPATH . 'libraries/tiketsync/InventoryHoldModule.php';
+require_once APPPATH . 'libraries/tiketsync/RateLimiter.php';
 
 #[AllowDynamicProperties]
 class Catalog extends MY_Controller
@@ -100,6 +101,25 @@ class Catalog extends MY_Controller
 		{
 			$this->jsonResponse(405, array('error' => 'method_not_allowed'));
 			return;
+		}
+
+		if (PHP_SAPI !== 'cli' && ENVIRONMENT !== 'testing')
+		{
+			$checkoutLimit = (int) tiketsync_config('CHECKOUT_RATE_LIMIT_PER_MIN', 20);
+			if ($checkoutLimit > 0)
+			{
+				$rl = (new RateLimiter())->hit('checkout', RateLimiter::clientIp($_SERVER), $checkoutLimit, 60);
+				if ( ! $rl['allowed'])
+				{
+					$this->output->set_header('Retry-After: ' . (int) $rl['retry_after']);
+					$this->jsonResponse(429, array(
+						'ok' => false,
+						'error' => 'rate_limited',
+						'message' => 'Terlalu banyak permintaan pemesanan. Coba kembali dalam ' . (int) $rl['retry_after'] . ' detik.',
+					));
+					return;
+				}
+			}
 		}
 
 		$eventId = (int) $this->input->post('event_id', true);

@@ -13,6 +13,7 @@ require_once APPPATH . 'libraries/tiketsync/PureSvgQr.php';
 require_once APPPATH . 'libraries/tiketsync/TicketFulfillmentSeam.php';
 require_once APPPATH . 'libraries/tiketsync/GateHttpFulfillmentAdapter.php';
 require_once APPPATH . 'libraries/tiketsync/WebhookReceiverModule.php';
+require_once APPPATH . 'libraries/tiketsync/RateLimiter.php';
 
 #[AllowDynamicProperties]
 class Orders extends MY_Controller
@@ -54,6 +55,24 @@ class Orders extends MY_Controller
 
 		if (strtoupper((string) $this->input->method(true)) === 'POST')
 		{
+			$rl = (new RateLimiter())->hit('my_tickets_lookup', RateLimiter::clientIp($_SERVER), 15, 60);
+			if ( ! $rl['allowed'])
+			{
+				$this->output->set_status_header(429);
+				$this->output->set_header('Retry-After: ' . (int) $rl['retry_after']);
+				$lookupError = 'Terlalu banyak percobaan pencarian. Coba kembali dalam ' . (int) $rl['retry_after'] . ' detik.';
+				$savedOrders = $this->holdModule->getAuthorizedOrdersFromCookies($_COOKIE, 10);
+				$this->load->view('buyer/my_tickets', array(
+					'orders' => $savedOrders,
+					'error' => $lookupError,
+					'lastCode' => '',
+					'lastEmail' => '',
+					'csrf_name' => $this->security->get_csrf_token_name(),
+					'csrf_hash' => $this->security->get_csrf_hash(),
+				));
+				return;
+			}
+
 			$lastCode = strtoupper(trim((string) $this->input->post('order_code', true)));
 			$lastEmail = trim((string) $this->input->post('buyer_email', true));
 

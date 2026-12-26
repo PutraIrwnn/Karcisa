@@ -129,6 +129,7 @@ $this->load->view('layouts/stage_pass', array(
 			<?php if ( ! empty($tickets) && is_array($tickets)): ?>
 				<section aria-label="Tiket QR terbit">
 					<h2 class="section-title">E-Ticket Anda</h2>
+					<p class="field-hint" style="margin: 0 0 var(--space-4);">Simpan kode pesanan <strong><?php echo htmlspecialchars($orderCode, ENT_QUOTES, 'UTF-8'); ?></strong> dan email Anda, atau tangkap layar halaman ini sebagai cadangan saat datang ke lokasi acara.</p>
 					<div class="ticket-grid">
 						<?php foreach ($tickets as $ticket): ?>
 							<?php

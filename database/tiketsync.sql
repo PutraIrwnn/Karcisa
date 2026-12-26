@@ -10,16 +10,32 @@ SET time_zone = '+07:00';
 -- 1. Core & Inventory Service (core_*)
 -- =====================================================================
 
+CREATE TABLE IF NOT EXISTS `core_organizers` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `slug` VARCHAR(64) NOT NULL,
+  `name` VARCHAR(120) NOT NULL,
+  `contact_email` VARCHAR(160) DEFAULT NULL,
+  `phone` VARCHAR(32) DEFAULT NULL,
+  `description` TEXT,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_core_organizers_slug` (`slug`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS `core_staff_users` (
   `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `username` VARCHAR(64) NOT NULL,
   `full_name` VARCHAR(120) NOT NULL,
   `password_hash` VARCHAR(255) NOT NULL,
-  `role` ENUM('ADMIN','GATE') NOT NULL,
+  `role` ENUM('ADMIN','ORGANIZER','GATE') NOT NULL,
+  `organizer_id` INT UNSIGNED DEFAULT NULL,
   `is_active` TINYINT(1) NOT NULL DEFAULT 1,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_core_staff_username` (`username`)
+  UNIQUE KEY `uq_core_staff_username` (`username`),
+  KEY `idx_core_staff_organizer` (`organizer_id`),
+  CONSTRAINT `fk_core_staff_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `core_organizers` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `core_events` (
@@ -30,12 +46,19 @@ CREATE TABLE IF NOT EXISTS `core_events` (
   `event_date` DATETIME NOT NULL,
   `description` TEXT NOT NULL,
   `banner_theme` VARCHAR(32) NOT NULL DEFAULT 'cobalt',
-  `status` ENUM('DRAFT','PUBLISHED','CLOSED') NOT NULL DEFAULT 'PUBLISHED',
+  `status` ENUM('PENDING_REVIEW','DRAFT','PUBLISHED','REJECTED','CLOSED') NOT NULL DEFAULT 'PUBLISHED',
+  `organizer_id` INT UNSIGNED DEFAULT NULL,
+  `permit_ref` VARCHAR(120) DEFAULT NULL,
+  `review_note` VARCHAR(500) DEFAULT NULL,
+  `reviewed_by` INT UNSIGNED DEFAULT NULL,
+  `reviewed_at` DATETIME DEFAULT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_core_events_slug` (`slug`),
-  KEY `idx_core_events_status_date` (`status`, `event_date`)
+  KEY `idx_core_events_status_date` (`status`, `event_date`),
+  KEY `idx_core_events_organizer` (`organizer_id`),
+  CONSTRAINT `fk_core_events_organizer` FOREIGN KEY (`organizer_id`) REFERENCES `core_organizers` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS `core_ticket_tiers` (
@@ -234,27 +257,35 @@ CREATE TABLE IF NOT EXISTS `eai_wire_logs` (
 -- =====================================================================
 -- Seed Data (Jan 2027 Expo Demo)
 -- Demo logins (documented in README.md):
---   admin / AdminExpo2027! (ADMIN)
---   gate  / GateExpo2027!  (GATE)
+--   admin   / AdminExpo2027! (ADMIN, akses platform)
+--   gate    / GateExpo2027!  (GATE, akses semua pintu)
+--   eo_bem  / EoBem2027!     (ORGANIZER, BEM Fakultas)
+--   eo_hmti / EoHmti2027!    (ORGANIZER, HMTI Kampus)
 -- =====================================================================
 
-INSERT INTO `core_staff_users` (`id`, `username`, `full_name`, `password_hash`, `role`, `is_active`) VALUES
-  (1, 'admin', 'Administrator TiketSync', '$2y$10$G/M/f1IPA/cUsZo6vOPpY.sv9J2XebLqlOYrWPCjob1e11/TibUri', 'ADMIN', 1),
-  (2, 'gate',  'Petugas Gate Expo',       '$2y$10$horcqDzR8Gp/J6yLezP6I.4prC9EtgRm3Ljcyl0EfLhFhwmKF3VCC', 'GATE',  1);
+INSERT INTO `core_organizers` (`id`, `slug`, `name`, `contact_email`, `phone`, `description`, `is_active`) VALUES
+  (1, 'bem-fakultas', 'BEM Fakultas', 'bem@kampus.local', '081200001101', 'Badan Eksekutif Mahasiswa penyelenggara konser musik dan festival kreatif kampus.', 1),
+  (2, 'hmti-kampus', 'HMTI Kampus', 'hmti@kampus.local', '081200001102', 'Himpunan Mahasiswa Teknologi Informasi penyelenggara seminar dan lokakarya teknologi.', 1);
 
-INSERT INTO `core_events` (`id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`) VALUES
+INSERT INTO `core_staff_users` (`id`, `username`, `full_name`, `password_hash`, `role`, `organizer_id`, `is_active`) VALUES
+  (1, 'admin',   'Administrator TiketSync', '$2y$10$G/M/f1IPA/cUsZo6vOPpY.sv9J2XebLqlOYrWPCjob1e11/TibUri', 'ADMIN',     NULL, 1),
+  (2, 'gate',    'Petugas Gate Expo',       '$2y$10$horcqDzR8Gp/J6yLezP6I.4prC9EtgRm3Ljcyl0EfLhFhwmKF3VCC', 'GATE',      NULL, 1),
+  (3, 'eo_bem',  'Panitia BEM Fakultas',    '$2y$10$3tIfwfHQROCqbZaZTkZM6.e7KUa3uPnjvlgdAEFlg9XZ2VeJQLJb2', 'ORGANIZER', 1,    1),
+  (4, 'eo_hmti', 'Panitia HMTI Kampus',     '$2y$10$CXHarmbruy4LfS0PnyqrhOxIxf5KtYYm296.K0WHZLg.6IaR0w6lS', 'ORGANIZER', 2,    1);
+
+INSERT INTO `core_events` (`id`, `slug`, `title`, `venue`, `event_date`, `description`, `banner_theme`, `status`, `organizer_id`, `permit_ref`, `review_note`, `reviewed_by`, `reviewed_at`) VALUES
   (1, 'soundwave-campus-fest-2027', 'Soundwave Campus Fest 2027', 'Aula Utama Kampus', '2027-01-20 18:30:00',
    'Konser musik tahunan lintas fakultas dengan tata suara panggung penuh, penampil utama mahasiswa, dan check-in QR bertanda tangan tunggal.',
-   'cobalt', 'PUBLISHED'),
+   'cobalt', 'PUBLISHED', 1, 'SK-BEM/001/I/2027', 'Izin aula dan proposal terverifikasi.', 1, '2026-12-26 10:00:00'),
   (2, 'tech-integration-summit-2027', 'Tech Integration Summit 2027', 'Auditorium Gedung B', '2027-01-27 09:00:00',
    'Seminar dan lokakarya arsitektur sistem terdistribusi, webhook idempoten, dan keamanan API modern bersama praktisi industri.',
-   'slate', 'PUBLISHED'),
+   'slate', 'PUBLISHED', 2, 'SK-HMTI/004/I/2027', 'Jadwal auditorium dan narasumber terverifikasi.', 1, '2026-12-26 10:00:00'),
   (3, 'senja-indie-fair-2027', 'Senja Indie & Art Fair 2027', 'Plaza Tengah Kampus', '2027-02-05 17:00:00',
    'Pasar kreatif mahasiswa, pameran karya visual, dan panggung musik akustik malam hari dengan sistem tiket terintegrasi.',
-   'amber', 'PUBLISHED'),
+   'amber', 'PUBLISHED', 1, 'SK-BEM/008/II/2027', 'Izin plaza kampus terverifikasi.', 1, '2026-12-26 10:00:00'),
   (4, 'workshop-api-qr-2027', 'Workshop API & QR Security 2027', 'Lab Rekayasa Perangkat Lunak Lt. 3', '2027-02-12 13:00:00',
    'Sesi praktik membangun endpoint webhook idempoten, tanda tangan HMAC-SHA256, dan penerbitan e-tiket QR bebas duplikasi.',
-   'emerald', 'PUBLISHED');
+   'emerald', 'PUBLISHED', 2, 'SK-HMTI/011/II/2027', 'Izin lab RPL dan kuota kursi sesuai.', 1, '2026-12-26 10:00:00');
 
 INSERT INTO `core_ticket_tiers` (`id`, `event_id`, `name`, `price_idr`, `total_quota`, `held_quota`, `sold_quota`, `sort_order`) VALUES
   (1, 1, 'Regular',             75000,  120, 0, 0, 1),

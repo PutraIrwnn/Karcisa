@@ -14,16 +14,26 @@ Skema portabel TiketSync tersedia pada [`database/tiketsync.sql`](../database/ti
 
 ```mermaid
 erDiagram
+    core_organizers ||--o{ core_staff_users : "fk_core_staff_organizer"
+    core_organizers ||--o{ core_events : "fk_core_events_organizer"
     core_events ||--o{ core_ticket_tiers : "fk_core_tiers_event"
     core_events ||--o{ core_orders : "fk_core_orders_event"
     core_ticket_tiers ||--o{ core_orders : "fk_core_orders_tier"
 
     syncpay_charges ||--o{ syncpay_webhook_deliveries : "fk_syncpay_deliveries_charge"
 
+    core_organizers {
+        int id PK
+        varchar slug UK
+        varchar name
+        tinyint is_active
+    }
+
     core_staff_users {
         int id PK
         varchar username UK
-        enum role "ADMIN | GATE"
+        enum role "ADMIN | ORGANIZER | GATE"
+        int organizer_id FK "nullable"
         tinyint is_active
     }
 
@@ -32,7 +42,12 @@ erDiagram
         varchar slug UK
         varchar title
         datetime event_date
-        enum status "DRAFT | PUBLISHED | CLOSED"
+        enum status "PENDING_REVIEW | DRAFT | PUBLISHED | REJECTED | CLOSED"
+        int organizer_id FK "nullable"
+        varchar permit_ref
+        varchar review_note
+        int reviewed_by
+        datetime reviewed_at
     }
 
     core_ticket_tiers {

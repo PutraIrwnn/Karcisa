@@ -54,6 +54,11 @@ if ( ! function_exists('tiketsync_defaults'))
 			'INTERNAL_TRANSPORT' => 'auto',
 			'HOLD_TTL_MINUTES' => '10',
 			'SYNCPAY_AUTO_SETTLE_SECONDS' => '5',
+			'SYNCPAY_ALLOW_DIRECT_CONFIRM' => '0',
+			'CHECKOUT_RATE_LIMIT_PER_MIN' => '20',
+			'PLATFORM_FEE_PERCENT' => '5',
+			'TAX_PERCENT' => '10',
+			'PAYMENT_FLAT_FEE_IDR' => '0',
 			'SMTP_HOST' => '',
 			'SMTP_PORT' => '587',
 			'SMTP_USER' => '',
@@ -108,6 +113,70 @@ if ( ! function_exists('tiketsync_config'))
 		}
 
 		return $default;
+	}
+}
+
+if ( ! function_exists('tiketsync_calculate_settlement'))
+{
+	/**
+	 * Compute gross revenue, admin/gateway fee deduction, tax deduction, and net organizer payout.
+	 *
+	 * @return array{gross_idr:int,fee_percent:float,tax_percent:float,flat_fee_idr:int,fee_idr:int,tax_idr:int,total_deduction_idr:int,net_idr:int}
+	 */
+	function tiketsync_calculate_settlement(
+		int $grossIdr,
+		int $paidOrdersCount,
+		float $feePercent,
+		float $taxPercent,
+		int $flatFeeIdr = 0
+	): array
+	{
+		$safeGross = max(0, $grossIdr);
+		$safeOrders = max(0, $paidOrdersCount);
+		$safeFeePct = max(0.0, min(50.0, $feePercent));
+		$safeTaxPct = max(0.0, min(50.0, $taxPercent));
+		$safeFlat = max(0, $flatFeeIdr);
+
+		$pctFee = (int) round($safeGross * ($safeFeePct / 100.0));
+		$flatTotal = ($safeGross > 0 && $safeOrders > 0) ? ($safeOrders * $safeFlat) : 0;
+		$feeIdr = $pctFee + $flatTotal;
+		$taxIdr = (int) round($safeGross * ($safeTaxPct / 100.0));
+		$totalDeduction = $feeIdr + $taxIdr;
+		$netIdr = max(0, $safeGross - $totalDeduction);
+
+		return array(
+			'gross_idr' => $safeGross,
+			'fee_percent' => $safeFeePct,
+			'tax_percent' => $safeTaxPct,
+			'flat_fee_idr' => $safeFlat,
+			'fee_idr' => $feeIdr,
+			'tax_idr' => $taxIdr,
+			'total_deduction_idr' => $totalDeduction,
+			'net_idr' => $netIdr,
+		);
+	}
+}
+
+if ( ! function_exists('tiketsync_using_default_secrets'))
+{
+	/**
+	 * Returns list of secret config keys still holding public repository dev-boc-* defaults.
+	 *
+	 * @return array<int,string>
+	 */
+	function tiketsync_using_default_secrets(): array
+	{
+		$keys = array('APP_QR_SECRET', 'INTERNAL_EAI_SECRET', 'SYNCPAY_WEBHOOK_SECRET', 'ORDER_ACCESS_SECRET');
+		$bad = array();
+		foreach ($keys as $key)
+		{
+			$val = (string) tiketsync_config($key, '');
+			if ($val === '' || strpos($val, 'dev-boc-') === 0)
+			{
+				$bad[] = $key;
+			}
+		}
+		return $bad;
 	}
 }
 

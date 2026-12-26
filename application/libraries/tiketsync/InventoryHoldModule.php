@@ -163,6 +163,11 @@ class InventoryHoldModule
 				$this->model->rollback();
 				return $this->fail(409, 'event_not_published');
 			}
+			if ($event['organizer_id'] !== null && (int) ($event['organizer_is_active'] ?? 1) !== 1)
+			{
+				$this->model->rollback();
+				return $this->fail(409, 'organizer_inactive');
+			}
 
 			$this->reclaimExpiredForTierLocked($tierId, $nowSql);
 

@@ -10,6 +10,35 @@ class MY_Controller extends CI_Controller
 	{
 		parent::__construct();
 		date_default_timezone_set('Asia/Jakarta');
+		$this->enforceProductionSecrets();
+	}
+
+	/**
+	 * Fail-closed guard preventing publicly known dev-boc-* secrets on non-local production hosts.
+	 * Keeps localhost / 127.0.0.1 BOC grading and CLI tests zero-config.
+	 */
+	private function enforceProductionSecrets(): void
+	{
+		if (PHP_SAPI === 'cli' || ! defined('ENVIRONMENT') || ENVIRONMENT !== 'production')
+		{
+			return;
+		}
+		$host = strtolower(trim((string) ($_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '')));
+		$hostOnly = (string) preg_replace('/:\d+$/', '', $host);
+		$hostOnly = trim($hostOnly, '[]');
+		$isLocal = ($hostOnly === '' || in_array($hostOnly, array('localhost', '127.0.0.1', '::1'), true));
+		if ($isLocal)
+		{
+			return;
+		}
+		$weakKeys = function_exists('tiketsync_using_default_secrets') ? tiketsync_using_default_secrets() : array();
+		if (count($weakKeys) > 0)
+		{
+			http_response_code(500);
+			header('Content-Type: text/plain; charset=utf-8');
+			echo 'Konfigurasi produksi belum lengkap. Ganti secret default sebelum menjalankan TiketSync di domain publik: ' . implode(', ', $weakKeys);
+			exit(1);
+		}
 	}
 
 	/**

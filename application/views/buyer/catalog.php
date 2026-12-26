@@ -195,6 +195,7 @@ $this->load->view('layouts/stage_pass', array(
 						$searchBlob = trim(implode(' ', array(
 							(string) $ev['title'],
 							(string) $ev['venue'],
+							(string) ($ev['organizer_name'] ?? ''),
 							(string) ($ev['description'] ?? ''),
 							$category['label'],
 							implode(' ', $tierNames),
@@ -231,6 +232,12 @@ $this->load->view('layouts/stage_pass', array(
 										<?php echo ts_icon('pin', 16); ?>
 										<span><?php echo htmlspecialchars((string) $ev['venue'], ENT_QUOTES, 'UTF-8'); ?></span>
 									</li>
+									<?php if ( ! empty($ev['organizer_name'])): ?>
+										<li class="meta-item">
+											<?php echo ts_icon('shield', 16); ?>
+											<span>Diselenggarakan oleh <?php echo htmlspecialchars((string) $ev['organizer_name'], ENT_QUOTES, 'UTF-8'); ?> (terverifikasi)</span>
+										</li>
+									<?php endif; ?>
 								</ul>
 								<?php if ( ! empty($ev['description'])): ?>
 									<p class="event-card-desc"><?php echo htmlspecialchars((string) $ev['description'], ENT_QUOTES, 'UTF-8'); ?></p>

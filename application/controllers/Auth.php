@@ -2,6 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 require_once APPPATH . 'models/Core_model.php';
+require_once APPPATH . 'libraries/tiketsync/RateLimiter.php';
 
 /**
  * Staff authentication controller (Service 1: Core).
@@ -39,6 +40,25 @@ class Auth extends MY_Controller
 
 		if ($method === 'POST')
 		{
+			$clientIp = RateLimiter::clientIp($_SERVER);
+			$limiter = new RateLimiter();
+			$limit = $limiter->hit('auth_login', $clientIp, 10, 60);
+			if ( ! $limit['allowed'])
+			{
+				$this->output->set_status_header(429);
+				$this->output->set_header('Retry-After: ' . (int) $limit['retry_after']);
+				$this->load->view('admin/login', array(
+					'staff' => null,
+					'isPublic' => true,
+					'error' => 'Terlalu banyak percobaan masuk. Coba kembali dalam ' . (int) $limit['retry_after'] . ' detik.',
+					'username' => trim((string) $this->input->post('username', true)),
+					'next' => $this->sanitizeNext($rawNext),
+					'csrf_name' => $this->security->get_csrf_token_name(),
+					'csrf_hash' => $this->security->get_csrf_hash(),
+				));
+				return;
+			}
+
 			$username = trim((string) $this->input->post('username', true));
 			$password = (string) $this->input->post('password', false);
 
@@ -50,12 +70,33 @@ class Auth extends MY_Controller
 
 			if ($isValid)
 			{
+				$orgSuspended = ($user['role'] !== 'ADMIN')
+					&& isset($user['organizer_id']) && $user['organizer_id'] !== null
+					&& (int) ($user['organizer_is_active'] ?? 1) !== 1;
+				if ($orgSuspended)
+				{
+					$this->output->set_status_header(403);
+					$this->load->view('admin/login', array(
+						'staff' => null,
+						'isPublic' => true,
+						'error' => 'Akun penyelenggara sedang dinonaktifkan oleh administrator.',
+						'username' => $username,
+						'next' => $this->sanitizeNext($rawNext),
+						'csrf_name' => $this->security->get_csrf_token_name(),
+						'csrf_hash' => $this->security->get_csrf_hash(),
+					));
+					return;
+				}
+
+				$limiter->clear('auth_login', $clientIp);
 				$this->session->sess_regenerate(TRUE);
 				$this->session->set_userdata('tiketsync_staff', array(
 					'id' => (int) $user['id'],
 					'username' => (string) $user['username'],
 					'full_name' => (string) $user['full_name'],
 					'role' => (string) $user['role'],
+					'organizer_id' => isset($user['organizer_id']) && $user['organizer_id'] !== null ? (int) $user['organizer_id'] : null,
+					'organizer_name' => isset($user['organizer_name']) && $user['organizer_name'] !== null ? (string) $user['organizer_name'] : null,
 				));
 
 				$targetPath = $this->resolveRoleRedirect((string) $user['role'], $rawNext);
@@ -144,9 +185,18 @@ class Auth extends MY_Controller
 			return $default;
 		}
 
-		$allowedPrefixes = ($role === 'GATE')
-			? array('/gate/scanner', '/xray')
-			: array('/admin', '/syncpay/console', '/gate/scanner', '/xray');
+		if ($role === 'GATE')
+		{
+			$allowedPrefixes = array('/gate/scanner', '/xray');
+		}
+		elseif ($role === 'ORGANIZER')
+		{
+			$allowedPrefixes = array('/admin', '/gate/scanner');
+		}
+		else
+		{
+			$allowedPrefixes = array('/admin', '/syncpay/console', '/gate/scanner', '/xray');
+		}
 
 		foreach ($allowedPrefixes as $prefix)
 		{

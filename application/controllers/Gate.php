@@ -321,15 +321,17 @@ class Gate extends MY_Controller
 	}
 
 	/**
-	 * GET /gate/scanner — Staff QR scanner page (GATE / ADMIN).
+	 * GET /gate/scanner — Staff QR scanner page (GATE / ORGANIZER / ADMIN).
 	 * Fetches event list strictly via signed internal GET /api/internal/events.
 	 */
 	public function scanner(): void
 	{
-		$staff = $this->requireStaff(array('GATE', 'ADMIN'));
+		$staff = $this->requireStaff(array('GATE', 'ORGANIZER', 'ADMIN'));
+		$orgId = ($staff['role'] !== 'ADMIN' && ! empty($staff['organizer_id'])) ? (int) $staff['organizer_id'] : null;
+		$eventsPath = ($orgId !== null) ? ('/api/internal/events?organizer_id=' . $orgId) : '/api/internal/events';
 
 		$events = array();
-		$resp = $this->httpClient->request('GATE', 'CORE', 'GET', '/api/internal/events', array(), array('log_telemetry' => false));
+		$resp = $this->httpClient->request('GATE', 'CORE', 'GET', $eventsPath, array(), array('log_telemetry' => false));
 		if ((int) ($resp['status'] ?? 0) === 200 && isset($resp['json']['events']) && is_array($resp['json']['events']))
 		{
 			$events = $resp['json']['events'];
@@ -345,11 +347,11 @@ class Gate extends MY_Controller
 	}
 
 	/**
-	 * POST /gate/api/v1/checkin — Atomic single-use QR check-in (GATE / ADMIN session required).
+	 * POST /gate/api/v1/checkin — Atomic single-use QR check-in (GATE / ORGANIZER / ADMIN session required).
 	 */
 	public function api_checkin(): void
 	{
-		$staff = $this->requireStaff(array('GATE', 'ADMIN'));
+		$staff = $this->requireStaff(array('GATE', 'ORGANIZER', 'ADMIN'));
 
 		if (strtoupper((string) $this->input->method(true)) !== 'POST')
 		{
@@ -368,6 +370,30 @@ class Gate extends MY_Controller
 		{
 			$rawToken = (string) ($payload['qr_token'] ?? ($payload['token'] ?? ''));
 			$eventRef = (string) ($payload['event_ref'] ?? '');
+		}
+
+		if ($staff['role'] !== 'ADMIN' && ! empty($staff['organizer_id']))
+		{
+			$orgId = (int) $staff['organizer_id'];
+			$resp = $this->httpClient->request('GATE', 'CORE', 'GET', '/api/internal/events?organizer_id=' . $orgId, array(), array('log_telemetry' => false));
+			$allowedSlugs = array();
+			if ((int) ($resp['status'] ?? 0) === 200 && isset($resp['json']['events']) && is_array($resp['json']['events']))
+			{
+				foreach ($resp['json']['events'] as $ev)
+				{
+					$allowedSlugs[] = (string) ($ev['slug'] ?? '');
+				}
+			}
+			if ( ! in_array(trim($eventRef), $allowedSlugs, true))
+			{
+				$this->jsonResponse(403, array(
+					'ok' => false,
+					'verdict' => 'WRONG_EVENT',
+					'error' => 'forbidden_event',
+					'message' => 'Akun ini tidak memiliki izin memindai tiket untuk acara tersebut.',
+				));
+				return;
+			}
 		}
 
 		$corrId = trim((string) ($this->input->get_request_header('X-Correlation-ID', true) ?: ''));

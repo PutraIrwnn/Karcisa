@@ -43,7 +43,7 @@ $this->load->view('layouts/stage_pass', array(
 			<div class="order-head-row" style="margin-bottom: 0;">
 				<div>
 					<h1 class="page-title">Selesaikan pembayaran</h1>
-					<p class="page-lead">Pilih metode pembayaran di bawah lalu konfirmasi untuk menerbitkan e-tiket Anda.</p>
+					<p class="page-lead">Pilih metode pembayaran di bawah. Sistem akan memverifikasi pembayaran Anda secara otomatis.</p>
 				</div>
 				<span class="status-label <?php echo htmlspecialchars($badge['cls'], ENT_QUOTES, 'UTF-8'); ?>">
 					<?php echo ts_icon($badge['icon'], 16); ?>
@@ -64,7 +64,10 @@ $this->load->view('layouts/stage_pass', array(
 			data-pay-charge-id="<?php echo htmlspecialchars($chargeId, ENT_QUOTES, 'UTF-8'); ?>"
 			data-pay-status="<?php echo htmlspecialchars($chargeStatus, ENT_QUOTES, 'UTF-8'); ?>"
 			data-pay-poll-url="<?php echo htmlspecialchars(base_url('syncpay/pay/' . rawurlencode($chargeId) . '/status'), ENT_QUOTES, 'UTF-8'); ?>"
+			data-pay-process-url="<?php echo htmlspecialchars(base_url('syncpay/pay/' . rawurlencode($chargeId) . '/process'), ENT_QUOTES, 'UTF-8'); ?>"
 			data-pay-return-url="<?php echo htmlspecialchars($safeReturnUrl, ENT_QUOTES, 'UTF-8'); ?>"
+			data-csrf-name="<?php echo htmlspecialchars((string) $csrf_name, ENT_QUOTES, 'UTF-8'); ?>"
+			data-csrf-hash="<?php echo htmlspecialchars((string) $csrf_hash, ENT_QUOTES, 'UTF-8'); ?>"
 		>
 			<section class="panel stack" aria-label="Metode dan instruksi pembayaran">
 				<?php if ($chargeStatus === 'PENDING'): ?>
@@ -174,7 +177,7 @@ $this->load->view('layouts/stage_pass', array(
 				</dl>
 				<p class="hold-note" style="margin-top: var(--space-4);">
 					<?php echo ts_icon('shield', 16); ?>
-					<span>Konfirmasi akan memproses pembayaran Anda dan langsung menerbitkan e-tiket kode QR.</span>
+					<span>Setelah pembayaran terverifikasi, sistem otomatis menerbitkan e-tiket kode QR Anda.</span>
 				</p>
 			</aside>
 		</div>
