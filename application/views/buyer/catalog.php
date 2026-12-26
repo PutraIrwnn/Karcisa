@@ -2,7 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 $this->load->view('layouts/stage_pass', array(
-	'pageTitle' => 'TiketSync: Pesan tiket acara dan konser',
+	'pageTitle' => 'Karcisa: Pesan tiket acara dan konser',
 	'activeNav' => 'catalog',
 	'scripts' => array('assets/js/catalog.js'),
 	'renderContent' => function () use ($events, $myOrders): string {
@@ -49,7 +49,7 @@ $this->load->view('layouts/stage_pass', array(
 		$heroImg = base_url('assets/img/hero-concert.jpg');
 		ob_start();
 		?>
-		<section class="hero-stage" aria-label="Sorotan acara TiketSync">
+		<section class="hero-stage" aria-label="Sorotan acara Karcisa">
 			<img class="hero-stage-media" src="<?php echo htmlspecialchars($heroImg, ENT_QUOTES, 'UTF-8'); ?>" alt="Suasana konser malam hari dengan lampu panggung dan penonton">
 			<div class="hero-stage-scrim" aria-hidden="true"></div>
 			<div class="hero-stage-inner">
@@ -60,7 +60,7 @@ $this->load->view('layouts/stage_pass', array(
 					<form class="hero-search-bar" action="#jadwal-acara" method="get" role="search">
 						<label class="sr-only" for="catalog-search">Cari acara, konser, atau lokasi</label>
 						<span class="hero-search-icon"><?php echo ts_icon('search', 18); ?></span>
-						<input id="catalog-search" class="hero-search-input" type="search" placeholder="Cari konser, seminar, workshop, atau lokasi..." autocomplete="off">
+						<input id="catalog-search" class="hero-search-input" type="search" placeholder="Cari acara, musik, atau lokasi..." autocomplete="off">
 						<button type="submit" class="btn btn-primary hero-search-btn">Cari acara</button>
 					</form>
 				</div>

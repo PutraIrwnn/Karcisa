@@ -2,7 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 $this->load->view('layouts/stage_pass', array(
-	'pageTitle' => 'Tiket saya: TiketSync',
+	'pageTitle' => 'Tiket saya: Karcisa',
 	'activeNav' => 'my_tickets',
 	'narrow' => true,
 	'renderContent' => function () use ($orders, $error, $lastCode, $lastEmail, $csrf_name, $csrf_hash): string {
@@ -102,11 +102,11 @@ $this->load->view('layouts/stage_pass', array(
 					<div class="mc-form-row">
 						<div class="field">
 							<label class="field-label" for="lookup_order_code">Kode pesanan</label>
-							<input id="lookup_order_code" class="input mono" type="text" name="order_code" required value="<?php echo htmlspecialchars((string) $lastCode, ENT_QUOTES, 'UTF-8'); ?>" placeholder="ORD-20261226-XXXXXXXX">
+							<input id="lookup_order_code" class="input mono" type="text" name="order_code" data-auto-uppercase autocapitalize="characters" autocorrect="off" spellcheck="false" required value="<?php echo htmlspecialchars((string) $lastCode, ENT_QUOTES, 'UTF-8'); ?>" placeholder="ORD-20261226-XXXXXXXX">
 						</div>
 						<div class="field">
 							<label class="field-label" for="lookup_buyer_email">Email saat memesan</label>
-							<input id="lookup_buyer_email" class="input" type="email" name="buyer_email" required value="<?php echo htmlspecialchars((string) $lastEmail, ENT_QUOTES, 'UTF-8'); ?>" placeholder="nama@domain.example">
+							<input id="lookup_buyer_email" class="input" type="email" name="buyer_email" data-email-suggest autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" required value="<?php echo htmlspecialchars((string) $lastEmail, ENT_QUOTES, 'UTF-8'); ?>" placeholder="nama@gmail.com">
 						</div>
 					</div>
 

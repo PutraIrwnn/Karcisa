@@ -32,6 +32,7 @@ if ( ! function_exists('ts_icon'))
 			'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 16 9 5 9-5"/>',
 			'x-circle' => '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6M9 9l6 6"/>',
 			'user' => '<circle cx="12" cy="8" r="4"/><path d="M4 20a8 8 0 0 1 16 0"/>',
+			'menu' => '<path d="M4 7h16M4 12h16M4 17h16"/>',
 			'users' => '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16.5 7.5a3 3 0 0 1 0 5.5M18 14.5a5.5 5.5 0 0 1 3.5 5.5"/>',
 			'building' => '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/>',
 			'arrow-right' => '<path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>',
@@ -73,7 +74,7 @@ if ( ! function_exists('ts_format_idr'))
 	}
 }
 
-$titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'Mission Control TiketSync';
+$titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'Mission Control Karcisa';
 $activeNavKey = isset($activeNav) ? (string) $activeNav : '';
 $staffData = (isset($staff) && is_array($staff) && ! empty($staff['role'])) ? $staff : null;
 $staffRole = $staffData !== null ? (string) $staffData['role'] : '';
@@ -94,9 +95,11 @@ $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title><?php echo htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8'); ?></title>
+	<link rel="icon" type="image/svg+xml" href="<?php echo htmlspecialchars(base_url('assets/img/karcisa-favicon.svg'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/tokens.css'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/app.css'), ENT_QUOTES, 'UTF-8'); ?>">
 	<script src="<?php echo htmlspecialchars(base_url('assets/js/icons.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+	<script src="<?php echo htmlspecialchars(base_url('assets/js/motion.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php foreach ($scriptList as $scriptPath): ?>
 		<script src="<?php echo htmlspecialchars(base_url($scriptPath), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php endforeach; ?>
@@ -105,16 +108,23 @@ $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_
 	<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 
 	<header class="site-header">
-		<div class="container<?php echo $staffData !== null ? ' mc-container' : ''; ?> header-inner">
+		<div class="container<?php echo $staffData !== null ? ' mc-container' : ''; ?> header-inner mc-header-inner">
 			<a class="brand-link" href="<?php echo htmlspecialchars($brandHref, ENT_QUOTES, 'UTF-8'); ?>">
-				<span class="brand-mark"><?php echo ts_icon('ticket', 16); ?></span>
-				<span>TiketSync</span>
+				<img class="brand-logo-mark" src="<?php echo htmlspecialchars(base_url('assets/img/karcisa-mark.svg'), ENT_QUOTES, 'UTF-8'); ?>" alt="" width="30" height="30">
+				<span class="brand-wordmark">Karcisa</span>
 				<?php if ($roleBadgeText !== ''): ?>
 					<span class="brand-subtitle"><?php echo htmlspecialchars($roleBadgeText, ENT_QUOTES, 'UTF-8'); ?></span>
 				<?php endif; ?>
 			</a>
 
-			<nav class="site-nav" aria-label="Navigasi utama">
+			<?php if ($staffData !== null): ?>
+				<button type="button" id="mc-menu-toggle" class="mc-menu-toggle" aria-expanded="false" aria-controls="mc-nav-menu">
+					<?php echo ts_icon('menu', 18); ?>
+					<span data-menu-label>Menu</span>
+				</button>
+			<?php endif; ?>
+
+			<nav id="mc-nav-menu" class="site-nav<?php echo $staffData !== null ? ' mc-nav-menu' : ''; ?>" aria-label="Navigasi utama">
 				<?php if ($staffRole === 'ADMIN'): ?>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('admin'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'admin' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('shield', 16); ?><span>Dasbor</span></a>
 					<a class="mc-nav-link" href="<?php echo htmlspecialchars(base_url('admin/events'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'events' ? ' aria-current="page"' : ''; ?>><?php echo ts_icon('calendar', 16); ?><span>Acara</span></a>
@@ -167,7 +177,7 @@ $csrfTokenHash = isset($csrf_hash) ? (string) $csrf_hash : $this->security->get_
 	<footer class="site-footer">
 		<div class="container<?php echo $staffData !== null ? ' mc-container' : ''; ?> footer-inner">
 			<div class="footer-brand">
-				<span class="footer-title">TiketSync</span>
+				<span class="footer-title brand-wordmark" style="font-size: 1.05rem;">Karcisa</span>
 				<span>Portal internal dan monitor integrasi</span>
 			</div>
 			<div class="footer-links">

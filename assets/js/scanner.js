@@ -120,8 +120,12 @@
 		verdictBox.className = 'mc-verdict';
 		if (kind === 'valid') {
 			verdictBox.classList.add('is-valid');
+			void verdictBox.offsetWidth;
+			verdictBox.classList.add('is-pop');
 		} else if (kind === 'rejected') {
 			verdictBox.classList.add('is-rejected');
+			void verdictBox.offsetWidth;
+			verdictBox.classList.add('is-shake');
 		}
 
 		var iconName = kind === 'valid' ? 'check' : (kind === 'rejected' ? 'x-circle' : 'qr');
@@ -342,6 +346,7 @@
 			.catch(function () {})
 			.finally(function () {
 				cameraRunning = false;
+				if (readerEl) { readerEl.classList.remove('is-scanning'); }
 				if (startCamBtn) { startCamBtn.disabled = false; }
 				if (stopCamBtn) { stopCamBtn.disabled = true; }
 				restoreCameraPlaceholder();
@@ -396,6 +401,7 @@
 		)
 			.then(function () {
 				cameraRunning = true;
+				if (readerEl) { readerEl.classList.add('is-scanning'); }
 				if (stopCamBtn) { stopCamBtn.disabled = false; }
 				setCameraStatus('Kamera aktif. Arahkan kode QR tiket ke bingkai pemindaian.');
 			})

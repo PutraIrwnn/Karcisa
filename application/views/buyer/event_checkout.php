@@ -2,7 +2,7 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 $this->load->view('layouts/stage_pass', array(
-	'pageTitle' => (string) $event['title'] . ': TiketSync',
+	'pageTitle' => (string) $event['title'] . ': Karcisa',
 	'activeNav' => '',
 	'scripts' => array('assets/js/checkout.js'),
 	'renderContent' => function () use ($event, $csrf_name, $csrf_hash, $error): string {
@@ -149,7 +149,7 @@ $this->load->view('layouts/stage_pass', array(
 							</div>
 							<div class="field">
 								<label class="field-label" for="buyer_email">Email</label>
-								<input id="buyer_email" class="input" type="email" name="buyer_email" maxlength="160" autocomplete="email" placeholder="nama@domain.example" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+								<input id="buyer_email" class="input" type="email" name="buyer_email" maxlength="160" autocomplete="email" data-email-suggest autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" placeholder="nama@gmail.com" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
 							</div>
 							<div class="field">
 								<label class="field-label" for="buyer_phone">Nomor WhatsApp <span class="field-optional">(opsional)</span></label>

@@ -2990,6 +2990,866 @@ select:disabled,
 	border-top: 1px solid var(--color-border);
 }
 
+.brand-logo-mark {
+	display: block;
+	width: 30px;
+	height: 30px;
+	flex-shrink: 0;
+}
+
+.brand-wordmark {
+	font-family: var(--font-brand);
+	font-weight: 800;
+	font-size: 1.3rem;
+	letter-spacing: -0.035em;
+	line-height: 1;
+	color: var(--color-text);
+}
+
+/* =====================================================================
+ * Signature Motion Layer (Stage Spotlights + 3D Foil Pass + Stamp + SyncPay)
+ * Zero external deps, GPU-composited transforms/opacity, fails open.
+ * ===================================================================== */
+
+@view-transition {
+	navigation: auto;
+}
+
+@keyframes tsHeroMediaSettle {
+	from { transform: scale(1.09); }
+	to { transform: scale(1.06); }
+}
+
+@keyframes tsSpotlightDrift {
+	0%, 100% {
+		transform: translate3d(-6%, -2%, 0) rotate(-10deg);
+		opacity: 0.55;
+	}
+	50% {
+		transform: translate3d(8%, 4%, 0) rotate(8deg);
+		opacity: 0.85;
+	}
+}
+
+@keyframes tsEditorialRise {
+	from {
+		opacity: 0;
+		transform: translateY(16px);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0);
+	}
+}
+
+@keyframes tsTicketPrint {
+	0% {
+		opacity: 0;
+		transform: perspective(960px) translateY(26px) rotateX(8deg) scale(0.97);
+	}
+	100% {
+		opacity: 1;
+		transform: perspective(960px) translateY(0) rotateX(0) scale(1);
+	}
+}
+
+@keyframes tsStampImpact {
+	0% {
+		opacity: 0;
+		transform: rotate(-12deg) scale(1.65);
+	}
+	65% {
+		opacity: 0.96;
+		transform: rotate(-6deg) scale(0.96);
+	}
+	100% {
+		opacity: 0.9;
+		transform: rotate(-6deg) scale(1);
+	}
+}
+
+@keyframes tsTearGlow {
+	0%, 100% {
+		opacity: 0.9;
+	}
+	50% {
+		opacity: 1;
+		box-shadow: 0 0 12px rgba(37, 99, 235, 0.35);
+	}
+}
+
+@keyframes tsFoilSweep {
+	0% {
+		background-position: -140% 0;
+		opacity: 0;
+	}
+	25% {
+		opacity: 0.78;
+	}
+	100% {
+		background-position: 180% 0;
+		opacity: 0;
+	}
+}
+
+@keyframes tsQuotaBarFill {
+	from { transform: scaleX(0); }
+	to { transform: scaleX(1); }
+}
+
+@keyframes tsScanBeam {
+	0% {
+		transform: translateY(10%);
+		opacity: 0;
+	}
+	12%, 88% {
+		opacity: 0.92;
+	}
+	100% {
+		transform: translateY(230px);
+		opacity: 0;
+	}
+}
+
+@keyframes tsVerdictPop {
+	0% {
+		transform: scale(0.975);
+		opacity: 0.7;
+	}
+	100% {
+		transform: scale(1);
+		opacity: 1;
+	}
+}
+
+@keyframes tsVerdictShake {
+	0%, 100% { transform: translateX(0); }
+	20% { transform: translateX(-6px); }
+	45% { transform: translateX(5px); }
+	70% { transform: translateX(-3px); }
+}
+
+@keyframes tsStrokeDraw {
+	to { stroke-dashoffset: 0; }
+}
+
+/* Real Hero Stage (.hero-stage in buyer/catalog.php) */
+.hero-stage {
+	position: relative;
+	overflow: hidden;
+}
+
+.hero-stage::before {
+	content: '';
+	position: absolute;
+	inset: -20%;
+	pointer-events: none;
+	z-index: 1;
+	background:
+		radial-gradient(480px circle at var(--spot-x, 62%) var(--spot-y, 38%), rgba(56, 189, 248, 0.24), transparent 58%),
+		radial-gradient(420px circle at 22% 80%, rgba(37, 99, 235, 0.22), transparent 60%);
+	animation: tsSpotlightDrift 9s ease-in-out infinite;
+	transition: background-position 260ms var(--ease-standard);
+}
+
+.hero-stage-scrim {
+	z-index: 2;
+}
+
+.hero-stage-inner {
+	position: relative;
+	z-index: 3;
+}
+
+.motion-ready .hero-stage-media {
+	transform: scale(1.06);
+	transition: transform 260ms var(--ease-out-expo);
+	animation: tsHeroMediaSettle 900ms var(--ease-out-expo) both;
+}
+
+.motion-ready .hero-stage-copy > * {
+	animation: tsEditorialRise var(--duration-focal) var(--ease-out-expo) both;
+}
+
+.motion-ready .hero-stage-copy > *:nth-child(2) { animation-delay: 80ms; }
+.motion-ready .hero-stage-copy > *:nth-child(3) { animation-delay: 160ms; }
+
+.motion-ready .hero-spotlight {
+	animation: tsEditorialRise 620ms var(--ease-out-expo) 220ms both;
+	transition: transform 240ms var(--ease-out-expo), border-color 180ms var(--ease-standard), background-color 180ms var(--ease-standard);
+}
+
+/* One-shot scroll reveal (visible by default when JS is off) */
+.motion-ready .will-reveal {
+	opacity: 0;
+	transform: translateY(16px);
+	transition: opacity 420ms var(--ease-out-expo) var(--reveal-delay, 0ms),
+		transform 420ms var(--ease-out-expo) var(--reveal-delay, 0ms);
+}
+
+.motion-ready .will-reveal.is-revealed {
+	opacity: 1;
+	transform: translateY(0);
+}
+
+/* Catalog filter chip re-entry */
+.motion-ready .event-card.is-filter-enter {
+	animation: tsEditorialRise 300ms var(--ease-out-expo) var(--reveal-delay, 0ms) both;
+}
+
+/* Quota scarcity bar sweeps in once its card is revealed */
+.quota-fill {
+	transform-origin: left center;
+}
+
+.motion-ready .event-card.is-revealed .quota-fill {
+	animation: tsQuotaBarFill 620ms var(--ease-out-expo) 120ms both;
+}
+
+/* Subtle cursor-tracked specular sheen on event posters */
+.event-poster-wrap::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	opacity: 0;
+	background: radial-gradient(
+		260px circle at var(--sheen-x, 50%) var(--sheen-y, 50%),
+		rgba(255, 255, 255, 0.3),
+		rgba(255, 255, 255, 0.04) 45%,
+		transparent 72%
+	);
+	transition: opacity 220ms var(--ease-standard);
+	z-index: 1;
+}
+
+.event-card:hover .event-poster-wrap::after {
+	opacity: 1;
+}
+
+/* 3D Holographic Foil E-Ticket Pass + Printed Stamp */
+.ticket-card {
+	position: relative;
+	transform-style: preserve-3d;
+	transition: transform 380ms var(--ease-out-expo), box-shadow 260ms var(--ease-standard);
+}
+
+.motion-ready .ticket-card.is-ticket-entering {
+	animation: tsTicketPrint 560ms var(--ease-out-expo) var(--ticket-delay, 0ms) both;
+}
+
+.ticket-card.is-tilting {
+	transition: transform 60ms linear, box-shadow 220ms var(--ease-standard);
+	box-shadow: 0 20px 46px rgba(17, 19, 24, 0.16), 0 4px 14px rgba(37, 99, 235, 0.14);
+}
+
+.ticket-card.is-foil-swept .ticket-tear {
+	animation: tsTearGlow 900ms var(--ease-out-expo) 1 both;
+}
+
+.ticket-foil-layer {
+	position: absolute;
+	inset: 0;
+	border-radius: inherit;
+	pointer-events: none;
+	z-index: 1;
+	opacity: 0;
+	background:
+		radial-gradient(
+			320px circle at var(--foil-x, 30%) var(--foil-y, 20%),
+			rgba(255, 255, 255, 0.6) 0%,
+			rgba(255, 255, 255, 0.08) 42%,
+			transparent 70%
+		),
+		linear-gradient(
+			var(--foil-angle, 122deg),
+			transparent 18%,
+			rgba(37, 99, 235, 0.16) 34%,
+			rgba(14, 165, 233, 0.18) 45%,
+			rgba(22, 163, 74, 0.16) 55%,
+			rgba(217, 119, 6, 0.14) 65%,
+			transparent 82%
+		);
+	background-size: 200% 200%;
+	transition: opacity 260ms var(--ease-standard);
+}
+
+.ticket-card.is-tilting .ticket-foil-layer {
+	opacity: 0.94;
+}
+
+.ticket-card.is-foil-swept:not(.is-tilting) .ticket-foil-layer {
+	animation: tsFoilSweep 1150ms var(--ease-out-expo) 1 both;
+}
+
+.ticket-stub-top,
+.ticket-stub-qr {
+	position: relative;
+	z-index: 2;
+}
+
+/* Official ink-stamp badge for verified PAID tickets */
+.ticket-stamp {
+	position: absolute;
+	right: 16px;
+	bottom: 12px;
+	padding: 3px 9px;
+	border: 1.5px solid rgba(22, 163, 74, 0.72);
+	border-radius: 6px;
+	color: #166534;
+	background-color: rgba(220, 252, 231, 0.65);
+	font-size: 10px;
+	font-weight: 800;
+	letter-spacing: 0.09em;
+	pointer-events: none;
+	user-select: none;
+	animation: tsStampImpact 480ms var(--ease-out-expo) 360ms both;
+}
+
+/* Keep QR quiet zone strictly solid white & crisp above any foil sheen */
+.ticket-stub-qr .qr-frame {
+	position: relative;
+	z-index: 3;
+	background-color: var(--qr-canvas-bg);
+}
+
+/* Celebratory one-shot confetti canvas */
+.ts-confetti-canvas {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	pointer-events: none;
+	z-index: 90;
+}
+
+/* Cinematic SyncPay confirmation overlay */
+.ts-pay-overlay {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: var(--space-4);
+	background-color: rgba(15, 23, 42, 0.52);
+	backdrop-filter: blur(6px);
+	opacity: 0;
+	transition: opacity 220ms var(--ease-standard);
+	z-index: 100;
+}
+
+.ts-pay-overlay.is-visible {
+	opacity: 1;
+}
+
+.ts-pay-overlay-card {
+	width: min(360px, 100%);
+	padding: var(--space-8) var(--space-6);
+	border-radius: var(--radius-lg);
+	background-color: var(--color-surface);
+	border: 1px solid var(--color-border);
+	box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+	text-align: center;
+	transform: translateY(12px) scale(0.96);
+	transition: transform 320ms var(--ease-out-expo);
+}
+
+.ts-pay-overlay.is-visible .ts-pay-overlay-card {
+	transform: translateY(0) scale(1);
+}
+
+.ts-pay-check {
+	display: block;
+	margin: 0 auto var(--space-4);
+}
+
+.ts-pay-check-ring {
+	stroke-dasharray: 180;
+	stroke-dashoffset: 180;
+	animation: tsStrokeDraw 520ms var(--ease-out-expo) 80ms forwards;
+}
+
+.ts-pay-check-mark {
+	stroke-dasharray: 48;
+	stroke-dashoffset: 48;
+	animation: tsStrokeDraw 340ms var(--ease-out-expo) 420ms forwards;
+}
+
+.ts-pay-overlay-title {
+	margin: 0 0 var(--space-1);
+	font-size: var(--text-xl);
+	font-weight: 700;
+	color: var(--color-text);
+}
+
+.ts-pay-overlay-sub {
+	margin: 0;
+	font-size: var(--text-sm);
+	color: var(--color-text-muted);
+}
+
+/* Live Gate Scanner active laser beam & crisp verdict feedback */
+.mc-camera-stage.is-scanning {
+	position: relative;
+}
+
+.mc-camera-stage.is-scanning::after {
+	content: '';
+	position: absolute;
+	left: 12%;
+	right: 12%;
+	top: 12px;
+	height: 2px;
+	border-radius: 2px;
+	background: linear-gradient(90deg, transparent, #38BDF8 20%, #2563EB 50%, #38BDF8 80%, transparent);
+	box-shadow: 0 0 12px rgba(56, 189, 248, 0.75);
+	pointer-events: none;
+	z-index: 6;
+	animation: tsScanBeam 1.9s ease-in-out infinite;
+}
+
+.mc-verdict.is-pop {
+	animation: tsVerdictPop 260ms var(--ease-out-expo) both;
+}
+
+.mc-verdict.is-shake {
+	animation: tsVerdictShake 380ms var(--ease-standard) both;
+}
+
+/* =====================================================================
+ * Cohesive Mobile & Tablet Responsive System (All Roles)
+ * Keeps headers single-row, breathing room balanced, zero cramped wraps.
+ * ===================================================================== */
+
+.mc-menu-toggle {
+	display: none;
+	align-items: center;
+	gap: 6px;
+	min-height: 40px;
+	padding: 0 12px;
+	border-radius: var(--radius-sm);
+	border: 1px solid var(--color-border);
+	background-color: var(--color-surface);
+	color: var(--color-text);
+	font-family: inherit;
+	font-size: var(--text-sm);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.mc-menu-toggle:hover {
+	border-color: var(--color-border-strong);
+	background-color: var(--color-surface-subtle);
+}
+
+/* Desktop Mission Control: keep 8 links + staff chip crisp on 1 row */
+@media (min-width: 1024px) {
+	.mc-container {
+		max-width: 1400px;
+	}
+	.mc-header-inner {
+		flex-wrap: nowrap;
+		gap: 12px;
+	}
+	.mc-nav-menu {
+		gap: 2px;
+		flex-wrap: nowrap;
+		flex-shrink: 1;
+	}
+	.mc-nav-menu .mc-nav-link {
+		padding: 7px 8px;
+		font-size: 0.8125rem;
+		white-space: nowrap;
+		gap: 5px;
+	}
+	.mc-staff-chip {
+		font-size: 0.72rem;
+		padding: 4px 8px;
+		white-space: nowrap;
+		max-width: 185px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+
+/* Tablet & Android (<1024px): single-row header + clean collapsible drawer */
+@media (max-width: 1023px) {
+	.mc-header-inner {
+		position: relative;
+		flex-wrap: nowrap;
+		justify-content: space-between;
+		min-height: 60px;
+		padding-block: 8px;
+	}
+	.mc-menu-toggle {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+	.mc-nav-menu {
+		display: none;
+		position: absolute;
+		top: calc(100% + 1px);
+		left: calc(-1 * var(--space-4));
+		right: calc(-1 * var(--space-4));
+		z-index: 60;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 4px;
+		padding: 12px var(--space-4) 16px;
+		background-color: var(--color-surface);
+		border-bottom: 1px solid var(--color-border);
+		box-shadow: 0 18px 38px rgba(17, 19, 24, 0.12);
+	}
+	.mc-nav-menu.is-open {
+		display: flex;
+	}
+	.mc-nav-menu .mc-nav-link {
+		width: 100%;
+		min-height: 46px;
+		padding: 0 14px;
+		justify-content: flex-start;
+		border-radius: var(--radius-sm);
+		font-size: var(--text-base);
+	}
+	.mc-nav-menu .mc-nav-link[aria-current="page"] {
+		background-color: var(--color-primary-soft);
+		border-color: transparent;
+		color: var(--color-primary-soft-text);
+	}
+	.mc-nav-menu .mc-staff-chip {
+		display: block;
+		order: -1;
+		margin: 0 0 6px;
+		padding: 10px 12px;
+		text-align: left;
+		border-radius: var(--radius-sm);
+		background-color: var(--color-surface-subtle);
+		font-size: var(--text-xs);
+		font-weight: 600;
+		color: var(--color-text-muted);
+	}
+	.mc-nav-menu .mc-nav-form {
+		margin-top: 6px;
+		padding-top: 8px;
+		border-top: 1px solid var(--color-border);
+		width: 100%;
+	}
+	.mc-nav-menu .mc-nav-form .mc-nav-link {
+		color: var(--color-invalid-text);
+	}
+}
+
+/* Android / Phone (<768px): breathable spacing, clean stacks, zero cramped controls */
+@media (max-width: 767px) {
+	.site-main {
+		padding-block: var(--space-5) var(--space-10);
+	}
+
+	/* Buyer header: crisp single line */
+	.header-inner {
+		gap: var(--space-2);
+	}
+	.brand-wordmark {
+		font-size: 1.15rem;
+	}
+	.brand-logo-mark {
+		width: 26px;
+		height: 26px;
+	}
+	.site-nav {
+		gap: 6px;
+	}
+	.nav-link {
+		min-height: 40px;
+		padding: 0 10px;
+		font-size: var(--text-sm);
+		white-space: nowrap;
+	}
+	.nav-link-tickets {
+		padding: 0 12px;
+	}
+
+	/* Hero stage: balanced proportions & full-width search CTA */
+	.hero-stage {
+		border-radius: 16px;
+	}
+	.hero-stage-inner {
+		padding: 24px 18px 20px;
+		gap: 18px;
+	}
+	.hero-stage-title {
+		font-size: clamp(1.55rem, 6.8vw, 2rem);
+		line-height: 1.16;
+	}
+	.hero-stage-lead {
+		font-size: 0.9375rem;
+		line-height: 1.5;
+	}
+	.hero-search-bar {
+		position: relative;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+		padding: 10px;
+		border-radius: 12px;
+	}
+	.hero-search-input {
+		flex: none;
+		width: 100%;
+		min-height: 44px;
+		padding: 8px 12px 8px 36px;
+		font-size: 0.9375rem;
+	}
+	.hero-search-icon {
+		position: absolute;
+		left: 18px;
+		top: 32px;
+		transform: translateY(-50%);
+		padding-left: 0;
+		pointer-events: none;
+	}
+	.hero-search-btn {
+		width: 100%;
+		min-height: 44px;
+	}
+	.hero-spotlight {
+		padding: 12px;
+		gap: 12px;
+	}
+	.hero-spotlight-title {
+		white-space: normal;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+		line-height: 1.25;
+	}
+	.hero-spotlight-sub {
+		white-space: normal;
+		line-height: 1.35;
+	}
+
+	/* Horizontal scrollable filter chips instead of 3 cramped rows */
+	.filter-bar {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		-webkit-overflow-scrolling: touch;
+		scrollbar-width: none;
+		padding-bottom: 4px;
+		margin-inline: calc(-1 * var(--space-4));
+		padding-inline: var(--space-4);
+		gap: 8px;
+	}
+	.filter-bar::-webkit-scrollbar {
+		display: none;
+	}
+	.filter-chip {
+		flex-shrink: 0;
+		min-height: 40px;
+		padding: 0 14px;
+		white-space: nowrap;
+	}
+
+	/* Event detail checkout hero */
+	.event-hero-banner-inner {
+		padding: 20px 16px;
+		gap: 14px;
+	}
+	.event-hero-title {
+		font-size: clamp(1.35rem, 5.8vw, 1.75rem);
+	}
+	.event-hero-meta {
+		gap: 6px;
+	}
+
+	/* Mission Control page headers & action buttons */
+	.mc-page-head {
+		flex-direction: column;
+		align-items: stretch;
+		gap: var(--space-3);
+	}
+	.mc-head-actions {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+		width: 100%;
+	}
+	.mc-head-actions .btn {
+		width: 100%;
+		padding-inline: 10px;
+		font-size: 0.8125rem;
+		justify-content: center;
+		white-space: nowrap;
+	}
+
+	/* KPI cards: balanced mobile rhythm & crisp numbers */
+	.mc-kpi-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+	.mc-kpi {
+		padding: 14px;
+		gap: 4px;
+	}
+	.mc-kpi-value {
+		font-size: clamp(1.15rem, 4.8vw, 1.45rem) !important;
+		line-height: 1.2;
+		word-break: keep-all;
+	}
+	.mc-kpi-label {
+		font-size: 0.75rem;
+	}
+	.mc-kpi-sub {
+		font-size: 0.7rem;
+		line-height: 1.3;
+	}
+
+	/* Finance simulator controls */
+	.mc-sim-controls {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+	#finance-simulator .mc-page-head .btn {
+		width: 100%;
+	}
+
+	/* Admin event cards & curation review form: full-width clean stack */
+	.mc-event-card {
+		padding: 16px;
+	}
+	.mc-event-head {
+		flex-direction: column;
+		align-items: stretch;
+		gap: 14px;
+	}
+	.mc-event-head .mc-inline-form {
+		display: flex;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 8px;
+		width: 100%;
+	}
+	.mc-event-head .mc-inline-form .input,
+	.mc-event-head .mc-inline-form .mc-select-sm,
+	.mc-event-head .mc-inline-form .btn {
+		width: 100% !important;
+		min-width: 0 !important;
+		min-height: 44px;
+	}
+	.mc-tier-form {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 10px;
+	}
+	.mc-form-row {
+		grid-template-columns: minmax(0, 1fr);
+		gap: 12px;
+	}
+
+	/* Tables: comfortable padding & prevent ugly mid-word breaks */
+	.mc-table-wrap {
+		-webkit-overflow-scrolling: touch;
+	}
+	.mc-table th,
+	.mc-table td {
+		padding: 10px 12px;
+		white-space: nowrap;
+		font-size: 0.8125rem;
+	}
+	.mc-table td.mc-cell-wrap {
+		white-space: normal;
+		min-width: 150px;
+		word-break: normal;
+	}
+
+	/* Gate scanner: symmetric 2x2 button grid */
+	.mc-scanner-controls {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+	.mc-scanner-controls .btn {
+		width: 100%;
+		justify-content: center;
+		padding-inline: 10px;
+		font-size: 0.8125rem;
+	}
+
+	/* Panel breathing room */
+	.panel {
+		padding: 18px 16px;
+	}
+	.split-grid {
+		gap: var(--space-5);
+	}
+	.page-title {
+		font-size: clamp(1.45rem, 6.2vw, 1.85rem);
+	}
+	.page-lead {
+		font-size: 0.9375rem;
+		line-height: 1.5;
+	}
+}
+
+/* Auto-uppercase order code & smart @ email domain suggestions */
+[data-auto-uppercase] {
+	text-transform: uppercase;
+}
+
+.field.has-email-suggest {
+	position: relative;
+}
+
+.email-suggest-list {
+	position: absolute;
+	top: calc(100% + 4px);
+	left: 0;
+	right: 0;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	padding: 6px;
+	background-color: var(--color-surface);
+	border: 1px solid var(--color-border-strong);
+	border-radius: var(--radius-sm);
+	box-shadow: 0 14px 32px rgba(17, 19, 24, 0.14);
+}
+
+.email-suggest-list[hidden] {
+	display: none;
+}
+
+.email-suggest-item {
+	display: flex;
+	align-items: center;
+	width: 100%;
+	min-height: 44px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: var(--color-text);
+	font-family: inherit;
+	font-size: var(--text-sm);
+	text-align: left;
+	cursor: pointer;
+	transition: background-color 120ms var(--ease-standard);
+}
+
+.email-suggest-item:hover,
+.email-suggest-item.is-active {
+	background-color: var(--color-primary-soft);
+	color: var(--color-primary-soft-text);
+}
+
+.email-suggest-local {
+	color: var(--color-text-muted);
+}
+
+.email-suggest-item:hover .email-suggest-local,
+.email-suggest-item.is-active .email-suggest-local {
+	color: inherit;
+}
+
 /* Motion accessibility (antislop R-39) */
 @media (prefers-reduced-motion: reduce) {
 	*,
@@ -2999,5 +3859,19 @@ select:disabled,
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
 		scroll-behavior: auto !important;
+	}
+	.motion-ready .will-reveal {
+		opacity: 1 !important;
+		transform: none !important;
+	}
+	.ticket-card {
+		transform: none !important;
+	}
+	.hero-stage::before,
+	.ticket-foil-layer,
+	.event-poster-wrap::after,
+	.mc-camera-stage.is-scanning::after,
+	.ts-confetti-canvas {
+		display: none !important;
 	}
 }

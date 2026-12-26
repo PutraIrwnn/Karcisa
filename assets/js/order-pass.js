@@ -266,14 +266,47 @@
 			}
 		}
 
+		function showPaymentSuccessOverlay(onComplete) {
+			var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			if (reduced || document.querySelector('.ts-pay-overlay')) {
+				onComplete();
+				return;
+			}
+			var overlay = document.createElement('div');
+			overlay.className = 'ts-pay-overlay';
+			overlay.setAttribute('role', 'status');
+			overlay.setAttribute('aria-live', 'polite');
+			overlay.innerHTML =
+				'<div class="ts-pay-overlay-card">'
+				+ '<svg class="ts-pay-check" viewBox="0 0 64 64" width="64" height="64" fill="none" aria-hidden="true">'
+				+ '<circle class="ts-pay-check-ring" cx="32" cy="32" r="28" stroke="#16A34A" stroke-width="3"/>'
+				+ '<path class="ts-pay-check-mark" d="M20 33.5 28.5 42 44.5 24" stroke="#16A34A" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>'
+				+ '</svg>'
+				+ '<p class="ts-pay-overlay-title">Pembayaran terverifikasi</p>'
+				+ '<p class="ts-pay-overlay-sub">Menerbitkan e-tiket kode QR Anda...</p>'
+				+ '</div>';
+			document.body.appendChild(overlay);
+			window.requestAnimationFrame(function () {
+				overlay.classList.add('is-visible');
+			});
+			window.setTimeout(onComplete, 1100);
+		}
+
 		function finishRedirect(nextStatus, targetUrl) {
 			stopPayPoll();
+			var dest = targetUrl || returnUrl;
 			if (noteEl) {
 				noteEl.textContent = nextStatus === 'PAID'
 					? 'Pembayaran diterima oleh sistem. Mengalihkan ke halaman e-tiket...'
 					: 'Status pembayaran diperbarui (' + nextStatus + '). Mengalihkan...';
 			}
-			window.location.assign(targetUrl || returnUrl);
+			if (nextStatus === 'PAID') {
+				showPaymentSuccessOverlay(function () {
+					window.location.assign(dest);
+				});
+				return;
+			}
+			window.location.assign(dest);
 		}
 
 		function triggerProcess() {

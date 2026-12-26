@@ -159,7 +159,7 @@ $renderContent = function () use ($chargeList, $deliveryList, $paidCharges, $pen
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Konsol SyncPay · TiketSync Mission Control',
+	'pageTitle' => 'Konsol SyncPay · Karcisa Mission Control',
 	'activeNav' => 'syncpay',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

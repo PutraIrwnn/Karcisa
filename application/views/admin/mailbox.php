@@ -110,7 +110,7 @@ $renderContent = function () use ($msgList, $errText, $csrfTokenName, $csrfToken
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Kotak Masuk Outbox · TiketSync Mission Control',
+	'pageTitle' => 'Kotak Masuk Outbox · Karcisa Mission Control',
 	'activeNav' => 'mailbox',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

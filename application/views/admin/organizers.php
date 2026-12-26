@@ -211,7 +211,7 @@ $renderContent = function () use ($orgList, $staffList, $okMsg, $errMsg, $csrfTo
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Penyelenggara · TiketSync Mission Control',
+	'pageTitle' => 'Penyelenggara · Karcisa Mission Control',
 	'activeNav' => 'organizers',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

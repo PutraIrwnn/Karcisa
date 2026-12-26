@@ -70,7 +70,7 @@ $renderContent = function () use ($errText, $userVal, $nextVal, $csrfTokenName, 
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Masuk Staf · TiketSync Mission Control',
+	'pageTitle' => 'Masuk Staf · Karcisa Mission Control',
 	'activeNav' => 'login',
 	'staff' => null,
 	'csrf_name' => $csrfTokenName,

@@ -272,7 +272,7 @@ $renderContent = function () use ($eventList, $orgList, $isOrganizerRole, $staff
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Kelola Acara · TiketSync Mission Control',
+	'pageTitle' => 'Kelola Acara · Karcisa Mission Control',
 	'activeNav' => 'events',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

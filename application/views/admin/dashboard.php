@@ -379,7 +379,7 @@ $renderContent = function () use (
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Dasbor Admin · TiketSync Mission Control',
+	'pageTitle' => 'Dasbor Admin · Karcisa Mission Control',
 	'activeNav' => 'admin',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

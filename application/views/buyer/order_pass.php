@@ -7,7 +7,7 @@ if ( ! class_exists('PureSvgQr', false))
 }
 
 $this->load->view('layouts/stage_pass', array(
-	'pageTitle' => 'Pesanan ' . (string) $order['order_code'] . ': TiketSync',
+	'pageTitle' => 'Pesanan ' . (string) $order['order_code'] . ': Karcisa',
 	'activeNav' => '',
 	'narrow' => true,
 	'scripts' => array('assets/js/order-pass.js'),

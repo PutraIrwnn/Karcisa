@@ -198,9 +198,9 @@ if ( ! function_exists('ts_safe_return_url'))
 	}
 }
 
-$titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'TiketSync';
+$titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'Karcisa';
 $activeNavKey = isset($activeNav) ? (string) $activeNav : '';
-$brandLabel = isset($brandTitle) && $brandTitle !== '' ? (string) $brandTitle : 'TiketSync';
+$brandLabel = isset($brandTitle) && $brandTitle !== '' ? (string) $brandTitle : 'Karcisa';
 $subtitleText = isset($brandSubtitle) ? (string) $brandSubtitle : '';
 $isNarrow = ! empty($narrow);
 $scriptList = isset($scripts) && is_array($scripts) ? $scripts : array();
@@ -221,9 +221,11 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title><?php echo htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8'); ?></title>
+	<link rel="icon" type="image/svg+xml" href="<?php echo htmlspecialchars(base_url('assets/img/karcisa-favicon.svg'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/tokens.css'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/app.css'), ENT_QUOTES, 'UTF-8'); ?>">
 	<script src="<?php echo htmlspecialchars(base_url('assets/js/icons.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+	<script src="<?php echo htmlspecialchars(base_url('assets/js/motion.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php foreach ($scriptList as $scriptPath): ?>
 		<script src="<?php echo htmlspecialchars(base_url($scriptPath), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php endforeach; ?>
@@ -234,8 +236,8 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<header class="site-header">
 		<div class="container<?php echo $isNarrow ? ' container-narrow' : ''; ?> header-inner">
 			<a class="brand-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">
-				<span class="brand-mark"><?php echo ts_icon('ticket', 16); ?></span>
-				<span><?php echo htmlspecialchars($brandLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+				<img class="brand-logo-mark" src="<?php echo htmlspecialchars(base_url('assets/img/karcisa-mark.svg'), ENT_QUOTES, 'UTF-8'); ?>" alt="" width="30" height="30">
+				<span class="brand-wordmark"><?php echo htmlspecialchars($brandLabel, ENT_QUOTES, 'UTF-8'); ?></span>
 			</a>
 
 			<nav class="site-nav" aria-label="Navigasi utama">
@@ -277,8 +279,8 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<footer class="site-footer">
 		<div class="container<?php echo $isNarrow ? ' container-narrow' : ''; ?> footer-inner">
 			<div class="footer-brand">
-				<span class="footer-title">TiketSync</span>
-				<span>Sistem pemesanan tiket event dan konser lintas layanan</span>
+				<span class="footer-title brand-wordmark" style="font-size: 1.05rem;">Karcisa</span>
+				<span>Platform pemesanan tiket acara dan konser</span>
 			</div>
 			<div class="footer-links">
 				<a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">Jelajahi acara</a>

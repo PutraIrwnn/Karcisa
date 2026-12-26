@@ -160,7 +160,7 @@ $renderContent = function () use ($heldVal, $soldVal, $checkedInVal) {
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Monitor EAI X-Ray · TiketSync Mission Control',
+	'pageTitle' => 'Monitor EAI X-Ray · Karcisa Mission Control',
 	'activeNav' => 'xray',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,

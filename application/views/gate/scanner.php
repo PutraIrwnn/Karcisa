@@ -132,7 +132,7 @@ $renderContent = function () use ($eventList, $auditList, $staffName, $csrfToken
 };
 
 $this->load->view('layouts/mission_control', array(
-	'pageTitle' => 'Pemindai Gate · TiketSync Mission Control',
+	'pageTitle' => 'Pemindai Gate · Karcisa Mission Control',
 	'activeNav' => 'scanner',
 	'staff' => $staff ?? null,
 	'csrf_name' => $csrfTokenName,
