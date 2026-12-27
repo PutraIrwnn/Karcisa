@@ -231,6 +231,32 @@ class Orders extends MY_Controller
 			return;
 		}
 
+		$ticketStates = array();
+		if (($order['status'] ?? '') === 'PAID')
+		{
+			$corrId = (string) ($order['correlation_id'] !== '' ? $order['correlation_id'] : ('corr-' . bin2hex(random_bytes(6))));
+			$ticketsResp = $this->httpClient->request(
+				'CORE',
+				'GATE',
+				'GET',
+				'/gate/api/v1/orders/' . rawurlencode($orderCode) . '/tickets',
+				array(),
+				array('correlation_id' => $corrId, 'log_telemetry' => false)
+			);
+			if ((int) ($ticketsResp['status'] ?? 0) === 200 && isset($ticketsResp['json']['tickets']) && is_array($ticketsResp['json']['tickets']))
+			{
+				foreach ($ticketsResp['json']['tickets'] as $t)
+				{
+					// Expose only check-in state (never qr_token) on lightweight polling responses.
+					$ticketStates[] = array(
+						'ticket_public_id' => (string) ($t['ticket_public_id'] ?? ''),
+						'status' => (string) ($t['status'] ?? 'ISSUED'),
+						'checked_in_at' => isset($t['checked_in_at']) ? $t['checked_in_at'] : null,
+					);
+				}
+			}
+		}
+
 		$this->jsonResponse(200, array(
 			'order_code' => (string) $order['order_code'],
 			'status' => (string) $order['status'],
@@ -241,6 +267,7 @@ class Orders extends MY_Controller
 			'hold_expires_at' => (string) $order['hold_expires_at'],
 			'paid_at' => $order['paid_at'],
 			'correlation_id' => (string) $order['correlation_id'],
+			'tickets' => $ticketStates,
 		));
 	}
 

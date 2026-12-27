@@ -156,14 +156,17 @@ $this->load->view('layouts/stage_pass', array(
 							$tEvent = (string) ($ticket['event_title_snapshot'] ?? $order['event_title']);
 							$tHolder = (string) ($ticket['holder_name'] ?? $order['buyer_name']);
 							$tPublicId = (string) ($ticket['ticket_public_id'] ?? '');
+							$tCheckedInRaw = isset($ticket['checked_in_at']) ? (string) $ticket['checked_in_at'] : '';
+							$tCheckedInText = $tCheckedInRaw !== '' ? ts_format_datetime_id($tCheckedInRaw) : '';
+							$isTornClass = $tStatus === 'CHECKED_IN' ? ' is-torn' : '';
 							?>
-							<article class="ticket-card" data-ticket-status="<?php echo htmlspecialchars($tStatus, ENT_QUOTES, 'UTF-8'); ?>">
+							<article class="ticket-card<?php echo $isTornClass; ?>" data-ticket-status="<?php echo htmlspecialchars($tStatus, ENT_QUOTES, 'UTF-8'); ?>" data-ticket-public-id="<?php echo htmlspecialchars($tPublicId, ENT_QUOTES, 'UTF-8'); ?>">
 								<div class="ticket-stub-top">
 									<div class="ticket-header-row">
 										<span class="ticket-index">Tiket #<?php echo $tIndex; ?></span>
-										<span class="status-label <?php echo htmlspecialchars($tCls, ENT_QUOTES, 'UTF-8'); ?>">
+										<span class="status-label <?php echo htmlspecialchars($tCls, ENT_QUOTES, 'UTF-8'); ?>" data-ticket-badge>
 											<?php echo ts_icon($tIcon, 16); ?>
-											<span><?php echo htmlspecialchars($tLabel, ENT_QUOTES, 'UTF-8'); ?></span>
+											<span data-ticket-badge-text><?php echo htmlspecialchars($tLabel, ENT_QUOTES, 'UTF-8'); ?></span>
 										</span>
 									</div>
 									<h3 class="ticket-event-title"><?php echo htmlspecialchars($tEvent, ENT_QUOTES, 'UTF-8'); ?></h3>
@@ -196,6 +199,10 @@ $this->load->view('layouts/stage_pass', array(
 											<?php echo PureSvgQr::render((string) $ticket['qr_token'], 220, 4); ?>
 										</div>
 									<?php endif; ?>
+									<div class="ticket-torn-stamp" aria-hidden="true">
+										<span class="ticket-torn-stamp-title">TERPAKAI</span>
+										<span class="ticket-torn-stamp-sub" data-ticket-checked-in><?php echo htmlspecialchars($tCheckedInText !== '' ? $tCheckedInText : 'Check-in terverifikasi', ENT_QUOTES, 'UTF-8'); ?></span>
+									</div>
 									<p class="ticket-id-line">
 										<?php if ($tPublicId !== ''): ?>
 											ID tiket: <code><?php echo htmlspecialchars(substr($tPublicId, 0, 12), ENT_QUOTES, 'UTF-8'); ?></code>

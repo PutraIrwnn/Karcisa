@@ -4966,3 +4966,136 @@ select:disabled,
 	color: var(--color-invalid-text);
 	font-weight: 700;
 }
+
+/* ==========================================================================
+ * Live Ticket Tear Animation (when gate scans QR -> ISSUED -> CHECKED_IN)
+ * ========================================================================== */
+.ticket-card {
+	overflow: visible;
+}
+.ticket-stub-top {
+	transition: transform 480ms var(--ease-out-expo), box-shadow 360ms ease, border-color 320ms ease;
+	transform-origin: center bottom;
+}
+.ticket-stub-qr {
+	transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1), opacity 460ms ease, filter 460ms ease;
+	transform-origin: 18% 0%;
+}
+.ticket-torn-stamp {
+	position: absolute;
+	inset: 50% auto auto 50%;
+	transform: translate(-50%, -50%) rotate(-9deg) scale(0.8);
+	z-index: 6;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	padding: 10px 20px;
+	border: 3px solid #0E7490;
+	border-color: var(--color-valid-text);
+	border-radius: 8px;
+	background: rgba(255, 255, 255, 0.94);
+	box-shadow: 0 12px 30px rgba(15, 23, 42, 0.2);
+	color: var(--color-valid-text);
+	pointer-events: none;
+	opacity: 0;
+	white-space: nowrap;
+}
+.ticket-torn-stamp-title {
+	font-family: var(--font-brand);
+	font-size: 1.45rem;
+	font-weight: 800;
+	letter-spacing: 0.14em;
+	line-height: 1;
+}
+.ticket-torn-stamp-sub {
+	font-family: var(--font-mono);
+	font-size: 0.68rem;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	color: var(--color-text-secondary);
+}
+
+/* Cinematic 920ms tear sequence */
+.ticket-card.is-tearing .ticket-tear {
+	border-top: 2px dashed var(--color-valid-text);
+	animation: tsTearZip 320ms var(--ease-out-expo) both;
+}
+.ticket-card.is-tearing .ticket-stub-top {
+	transform: translateY(-6px) rotate(-0.8deg);
+	border-bottom-color: transparent;
+}
+.ticket-card.is-tearing .ticket-stub-qr {
+	animation: tsStubRip 760ms cubic-bezier(0.22, 1, 0.36, 1) 140ms forwards;
+}
+.ticket-card.is-tearing .ticket-torn-stamp {
+	animation: tsStampSlam 460ms cubic-bezier(0.34, 1.56, 0.64, 1) 360ms forwards;
+}
+
+/* Resting torn state after scan (also applied directly on reload) */
+.ticket-card.is-torn {
+	background: transparent;
+	border-color: transparent;
+	box-shadow: none;
+	margin-bottom: 24px;
+}
+.ticket-card.is-torn .ticket-stub-top {
+	background: var(--color-surface);
+	border: 1px solid var(--color-border);
+	border-bottom: 2px dashed var(--color-border-strong);
+	border-radius: var(--radius-md) var(--radius-md) 6px 6px;
+	box-shadow: var(--shadow-card);
+}
+.ticket-card.is-torn .ticket-tear {
+	opacity: 0;
+	height: 14px;
+	border: 0;
+}
+.ticket-card.is-torn .ticket-stub-qr {
+	background: var(--color-surface);
+	border: 1px solid var(--color-border);
+	border-top: 2px dashed var(--color-border-strong);
+	border-radius: 6px 6px var(--radius-md) var(--radius-md);
+	box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+	transform: translateY(10px) rotate(2.6deg);
+}
+.ticket-card.is-torn .ticket-stub-qr .qr-frame {
+	opacity: 0.22;
+	filter: grayscale(1);
+}
+.ticket-card.is-torn .ticket-torn-stamp {
+	opacity: 1;
+	transform: translate(-50%, -50%) rotate(-9deg) scale(1);
+}
+.ticket-card.is-torn .ticket-foil-layer {
+	display: none;
+}
+
+@keyframes tsTearZip {
+	0%   { box-shadow: 0 0 0 rgba(22, 163, 74, 0); transform: scaleX(0.98); }
+	50%  { box-shadow: 0 0 18px rgba(22, 163, 74, 0.65); transform: scaleX(1.02); }
+	100% { box-shadow: 0 0 0 rgba(22, 163, 74, 0); transform: scaleX(1); opacity: 0.2; }
+}
+@keyframes tsStubRip {
+	0%   { transform: translateY(0) rotate(0deg); }
+	28%  { transform: translateY(12px) rotate(-2deg); }
+	68%  { transform: translateY(34px) rotate(6.5deg); }
+	100% { transform: translateY(10px) rotate(2.6deg); }
+}
+@keyframes tsStampSlam {
+	0%   { opacity: 0; transform: translate(-50%, -50%) rotate(-15deg) scale(2.15); }
+	65%  { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(0.94); }
+	100% { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.ticket-card.is-tearing .ticket-tear,
+	.ticket-card.is-tearing .ticket-stub-top,
+	.ticket-card.is-tearing .ticket-stub-qr,
+	.ticket-card.is-tearing .ticket-torn-stamp {
+		animation: none !important;
+	}
+	.ticket-card.is-torn .ticket-stub-qr {
+		transform: none !important;
+	}
+}

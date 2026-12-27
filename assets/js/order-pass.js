@@ -133,12 +133,104 @@
 			}
 		}
 
+		function formatCheckedInLabel(raw) {
+			if (!raw) {
+				return 'Check-in terverifikasi';
+			}
+			var ms = parseWibTimestamp(raw);
+			if (isNaN(ms)) {
+				return String(raw);
+			}
+			var d = new Date(ms);
+			var hh = String(d.getHours()).padStart(2, '0');
+			var mm = String(d.getMinutes()).padStart(2, '0');
+			return 'Masuk pukul ' + hh + '.' + mm + ' WIB';
+		}
+
+		function hasActiveIssuedTicket() {
+			return root.querySelectorAll('.ticket-card[data-ticket-status="ISSUED"]').length > 0;
+		}
+
+		function tearTicketCard(card, checkedInAt) {
+			var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+			card.setAttribute('data-ticket-status', 'CHECKED_IN');
+
+			var badge = card.querySelector('[data-ticket-badge]');
+			var badgeText = card.querySelector('[data-ticket-badge-text]');
+			if (badge) {
+				badge.classList.remove('status-valid');
+				badge.classList.add('status-neutral');
+			}
+			if (badgeText) {
+				badgeText.textContent = 'Sudah masuk';
+			}
+			var checkedInEl = card.querySelector('[data-ticket-checked-in]');
+			if (checkedInEl) {
+				checkedInEl.textContent = formatCheckedInLabel(checkedInAt);
+			}
+
+			if (reduced) {
+				card.classList.add('is-torn');
+				return;
+			}
+			if (navigator.vibrate) {
+				try {
+					navigator.vibrate([45, 30, 80]);
+				} catch (e) {
+					// Ignore unsupported vibrate
+				}
+			}
+			card.classList.add('is-tearing');
+			window.setTimeout(function () {
+				card.classList.remove('is-tearing');
+				card.classList.add('is-torn');
+			}, 920);
+		}
+
+		function handleTicketStates(ticketList) {
+			if (!Array.isArray(ticketList) || !ticketList.length) {
+				return;
+			}
+			for (var i = 0; i < ticketList.length; i++) {
+				var t = ticketList[i];
+				if (!t || !t.ticket_public_id) {
+					continue;
+				}
+				var card = root.querySelector('.ticket-card[data-ticket-public-id="' + String(t.ticket_public_id).replace(/"/g, '') + '"]');
+				if (!card) {
+					continue;
+				}
+				var prev = card.getAttribute('data-ticket-status') || '';
+				var next = String(t.status || '');
+				if (prev === 'ISSUED' && next === 'CHECKED_IN') {
+					tearTicketCard(card, t.checked_in_at || '');
+					if (liveNote) {
+						liveNote.textContent = 'Tiket telah dipindai di pintu masuk. Selamat menikmati acara.';
+					}
+				} else if (prev === 'ISSUED' && next === 'VOIDED') {
+					card.setAttribute('data-ticket-status', 'VOIDED');
+					var vb = card.querySelector('[data-ticket-badge]');
+					var vt = card.querySelector('[data-ticket-badge-text]');
+					if (vb) {
+						vb.classList.remove('status-valid');
+						vb.classList.add('status-invalid');
+					}
+					if (vt) {
+						vt.textContent = 'Dibatalkan';
+					}
+				}
+			}
+			if (!PENDING_STATES[status] && !hasActiveIssuedTicket()) {
+				stopPolling();
+			}
+		}
+
 		function handleStatusPayload(data) {
 			if (!data || typeof data.status !== 'string') {
 				return;
 			}
 			var nextStatus = data.status;
-			if (nextStatus === 'PAID' || (PENDING_STATES[status] && !PENDING_STATES[nextStatus])) {
+			if (PENDING_STATES[status] && (nextStatus === 'PAID' || !PENDING_STATES[nextStatus])) {
 				stopPolling();
 				if (liveNote) {
 					liveNote.textContent = nextStatus === 'PAID'
@@ -146,6 +238,10 @@
 						: 'Status pesanan diperbarui. Memuat ulang halaman.';
 				}
 				window.location.reload();
+				return;
+			}
+			if (nextStatus === 'PAID' && Array.isArray(data.tickets)) {
+				handleTicketStates(data.tickets);
 				return;
 			}
 			if (liveNote && PENDING_STATES[nextStatus]) {
@@ -156,7 +252,7 @@
 		}
 
 		function fetchStatus() {
-			if (stopped || inFlight || !statusUrl) {
+			if (stopped || inFlight || !statusUrl || document.hidden) {
 				return;
 			}
 			inFlight = true;
@@ -174,7 +270,7 @@
 				})
 				.then(handleStatusPayload)
 				.catch(function () {
-					if (liveNote) {
+					if (liveNote && PENDING_STATES[status]) {
 						liveNote.textContent = 'Gagal memeriksa status otomatis. Gunakan tombol Sinkronkan status.';
 					}
 				})
@@ -183,8 +279,14 @@
 				});
 		}
 
-		if (PENDING_STATES[status] && statusUrl) {
-			pollTimer = window.setInterval(fetchStatus, POLL_INTERVAL_MS);
+		var shouldPollForTear = (status === 'PAID' && hasActiveIssuedTicket());
+		if ((PENDING_STATES[status] || shouldPollForTear) && statusUrl) {
+			pollTimer = window.setInterval(fetchStatus, shouldPollForTear ? 1800 : POLL_INTERVAL_MS);
+			document.addEventListener('visibilitychange', function () {
+				if (!document.hidden && !stopped) {
+					fetchStatus();
+				}
+			});
 			window.addEventListener('beforeunload', stopPolling);
 		}
 
