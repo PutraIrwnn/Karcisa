@@ -3,6 +3,8 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 $this->load->view('layouts/stage_pass', array(
 	'pageTitle' => 'Tiket saya: Karcisa',
+	'ogRobots' => 'noindex, nofollow',
+	'ogDescription' => 'Akses kembali e-tiket resmi Karcisa Anda menggunakan kode pesanan dan email pembeli.',
 	'activeNav' => 'my_tickets',
 	'narrow' => true,
 	'renderContent' => function () use ($orders, $error, $lastCode, $lastEmail, $csrf_name, $csrf_hash): string {

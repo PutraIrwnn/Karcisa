@@ -2,6 +2,8 @@
 defined('BASEPATH') OR exit('No direct script access allowed');
 
 $route['default_controller'] = 'catalog';
+$route['robots\.txt'] = 'catalog/robots';
+$route['sitemap\.xml'] = 'catalog/sitemap';
 $route['tiket-saya'] = 'orders/my_tickets';
 $route['event/(:any)'] = 'catalog/event/$1';
 $route['checkout'] = 'catalog/checkout';

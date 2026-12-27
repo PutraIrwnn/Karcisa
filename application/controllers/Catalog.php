@@ -238,6 +238,79 @@ class Catalog extends MY_Controller
 		return $fallback;
 	}
 
+	/**
+	 * GET /robots.txt — Dynamic crawler instructions protecting private/staff routes.
+	 */
+	public function robots(): void
+	{
+		$lines = array(
+			'User-agent: *',
+			'Allow: /',
+			'Allow: /event/',
+			'Disallow: /admin',
+			'Disallow: /gate',
+			'Disallow: /auth',
+			'Disallow: /panel',
+			'Disallow: /order',
+			'Disallow: /tiket-saya',
+			'Disallow: /syncpay',
+			'Disallow: /xray',
+			'Disallow: /api',
+			'Disallow: /checkout',
+			'Disallow: /core_internal',
+			'',
+			'Sitemap: ' . base_url('sitemap.xml'),
+			'',
+		);
+		$this->output
+			->set_status_header(200)
+			->set_content_type('text/plain', 'utf-8')
+			->set_output(implode("\n", $lines));
+	}
+
+	/**
+	 * GET /sitemap.xml — Dynamic XML sitemap listing public catalog & published events.
+	 */
+	public function sitemap(): void
+	{
+		$events = $this->coreModel->getPublishedEventsWithTiers();
+		$xml = array(
+			'<?xml version="1.0" encoding="UTF-8"?>',
+			'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+			'  <url>',
+			'    <loc>' . htmlspecialchars(base_url(), ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc>',
+			'    <changefreq>daily</changefreq>',
+			'    <priority>1.0</priority>',
+			'  </url>',
+		);
+		foreach ($events as $ev)
+		{
+			$slug = trim((string) ($ev['slug'] ?? ''));
+			if ($slug === '')
+			{
+				continue;
+			}
+			$loc = base_url('event/' . rawurlencode($slug));
+			$updatedRaw = (string) ($ev['updated_at'] ?? ($ev['created_at'] ?? ''));
+			$ts = $updatedRaw !== '' ? strtotime($updatedRaw) : false;
+			$xml[] = '  <url>';
+			$xml[] = '    <loc>' . htmlspecialchars($loc, ENT_XML1 | ENT_QUOTES, 'UTF-8') . '</loc>';
+			if ($ts !== false && $ts > 0)
+			{
+				$xml[] = '    <lastmod>' . date('Y-m-d', $ts) . '</lastmod>';
+			}
+			$xml[] = '    <changefreq>daily</changefreq>';
+			$xml[] = '    <priority>0.8</priority>';
+			$xml[] = '  </url>';
+		}
+		$xml[] = '</urlset>';
+
+		$this->output
+			->set_status_header(200)
+			->set_content_type('application/xml', 'utf-8')
+			->set_output(implode("\n", $xml) . "\n");
+	}
+
 	private function wantsJsonResponse(): bool
 	{
 		$accept = (string) $this->input->get_request_header('Accept', true);

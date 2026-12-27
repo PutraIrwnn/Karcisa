@@ -8,6 +8,10 @@ if ( ! class_exists('PureSvgQr', false))
 
 $this->load->view('layouts/stage_pass', array(
 	'pageTitle' => 'Pesanan ' . (string) $order['order_code'] . ': Karcisa',
+	'ogTitle' => 'E-Tiket Karcisa',
+	'ogDescription' => 'Halaman e-tiket resmi Karcisa. Simpan kode pesanan dan email pembeli untuk akses lintas perangkat.',
+	'ogUrl' => base_url(),
+	'ogRobots' => 'noindex, nofollow',
 	'activeNav' => '',
 	'narrow' => true,
 	'scripts' => array('assets/js/order-pass.js'),

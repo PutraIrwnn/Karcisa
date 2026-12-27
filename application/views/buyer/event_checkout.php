@@ -1,8 +1,45 @@
 <?php
 defined('BASEPATH') OR exit('No direct script access allowed');
 
+$eventPosterOg = base_url('assets/img/og-karcisa.jpg');
+if (function_exists('ts_event_image_url'))
+{
+	$eventPosterOg = ts_event_image_url($event);
+}
+else
+{
+	$slugOg = strtolower((string) ($event['slug'] ?? ''));
+	$themeOg = strtolower((string) ($event['banner_theme'] ?? ''));
+	if (strpos($slugOg, 'workshop') !== false || strpos($themeOg, 'emerald') !== false)
+	{
+		$eventPosterOg = base_url('assets/img/event-workshop-api.jpg');
+	}
+	elseif (strpos($slugOg, 'indie') !== false || strpos($themeOg, 'amber') !== false)
+	{
+		$eventPosterOg = base_url('assets/img/event-indie-fest.jpg');
+	}
+	elseif (strpos($slugOg, 'soundwave') !== false || strpos($themeOg, 'cobalt') !== false)
+	{
+		$eventPosterOg = base_url('assets/img/event-soundwave.jpg');
+	}
+	elseif (strpos($slugOg, 'tech') !== false || strpos($slugOg, 'summit') !== false || strpos($themeOg, 'slate') !== false)
+	{
+		$eventPosterOg = base_url('assets/img/event-tech-summit.jpg');
+	}
+}
+$eventPosterW = 1040;
+$eventPosterH = (strpos($eventPosterOg, 'event-workshop-api.jpg') !== false) ? 650 : 585;
+$eventDescOg = 'Pesan tiket ' . (string) $event['title'] . ' di ' . (string) $event['venue'] . '. E-tiket PDF resmi dengan QR anti-duplikat.';
+
 $this->load->view('layouts/stage_pass', array(
 	'pageTitle' => (string) $event['title'] . ': Karcisa',
+	'ogTitle' => (string) $event['title'] . ' | Karcisa',
+	'ogDescription' => $eventDescOg,
+	'ogImage' => $eventPosterOg,
+	'ogImageWidth' => $eventPosterW,
+	'ogImageHeight' => $eventPosterH,
+	'ogImageAlt' => 'Poster acara ' . (string) $event['title'],
+	'ogUrl' => base_url('event/' . rawurlencode((string) $event['slug'])),
 	'activeNav' => '',
 	'scripts' => array('assets/js/checkout.js'),
 	'renderContent' => function () use ($event, $csrf_name, $csrf_hash, $error): string {

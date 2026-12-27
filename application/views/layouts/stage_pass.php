@@ -199,6 +199,27 @@ if ( ! function_exists('ts_safe_return_url'))
 }
 
 $titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'Karcisa';
+$metaDescriptionText = isset($ogDescription) && trim((string) $ogDescription) !== ''
+	? trim((string) $ogDescription)
+	: 'Pesan tiket acara dan konser resmi di Karcisa. Pembayaran otomatis, e-tiket PDF dengan QR anti-duplikat, kirim ke WhatsApp atau Email.';
+$ogTitleText = isset($ogTitle) && trim((string) $ogTitle) !== '' ? trim((string) $ogTitle) : $titleText;
+$ogImageUrl = isset($ogImage) && trim((string) $ogImage) !== ''
+	? trim((string) $ogImage)
+	: base_url('assets/img/og-karcisa.jpg');
+$ogImageW = isset($ogImageWidth) && (int) $ogImageWidth > 0 ? (int) $ogImageWidth : 1200;
+$ogImageH = isset($ogImageHeight) && (int) $ogImageHeight > 0 ? (int) $ogImageHeight : 630;
+$ogImageAltText = isset($ogImageAlt) && trim((string) $ogImageAlt) !== '' ? trim((string) $ogImageAlt) : $ogTitleText;
+$ogTypeText = isset($ogType) && trim((string) $ogType) !== '' ? trim((string) $ogType) : 'website';
+$robotsText = isset($ogRobots) && trim((string) $ogRobots) !== '' ? trim((string) $ogRobots) : '';
+if (isset($ogUrl) && trim((string) $ogUrl) !== '')
+{
+	$ogUrlText = trim((string) $ogUrl);
+}
+else
+{
+	$reqPath = isset($_SERVER['REQUEST_URI']) ? (string) parse_url((string) $_SERVER['REQUEST_URI'], PHP_URL_PATH) : '/';
+	$ogUrlText = base_url(ltrim($reqPath, '/'));
+}
 $activeNavKey = isset($activeNav) ? (string) $activeNav : '';
 $brandLabel = isset($brandTitle) && $brandTitle !== '' ? (string) $brandTitle : 'Karcisa';
 $subtitleText = isset($brandSubtitle) ? (string) $brandSubtitle : '';
@@ -221,6 +242,28 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<meta charset="utf-8">
 	<meta name="viewport" content="width=device-width, initial-scale=1">
 	<title><?php echo htmlspecialchars($titleText, ENT_QUOTES, 'UTF-8'); ?></title>
+	<meta name="description" content="<?php echo htmlspecialchars($metaDescriptionText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta name="theme-color" content="#0B1221">
+	<?php if ($robotsText !== ''): ?>
+	<meta name="robots" content="<?php echo htmlspecialchars($robotsText, ENT_QUOTES, 'UTF-8'); ?>">
+	<?php else: ?>
+	<link rel="canonical" href="<?php echo htmlspecialchars($ogUrlText, ENT_QUOTES, 'UTF-8'); ?>">
+	<?php endif; ?>
+	<meta property="og:type" content="<?php echo htmlspecialchars($ogTypeText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta property="og:site_name" content="Karcisa">
+	<meta property="og:locale" content="id_ID">
+	<meta property="og:title" content="<?php echo htmlspecialchars($ogTitleText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta property="og:description" content="<?php echo htmlspecialchars($metaDescriptionText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta property="og:url" content="<?php echo htmlspecialchars($ogUrlText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta property="og:image" content="<?php echo htmlspecialchars($ogImageUrl, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta property="og:image:type" content="image/jpeg">
+	<meta property="og:image:width" content="<?php echo $ogImageW; ?>">
+	<meta property="og:image:height" content="<?php echo $ogImageH; ?>">
+	<meta property="og:image:alt" content="<?php echo htmlspecialchars($ogImageAltText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta name="twitter:card" content="summary_large_image">
+	<meta name="twitter:title" content="<?php echo htmlspecialchars($ogTitleText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta name="twitter:description" content="<?php echo htmlspecialchars($metaDescriptionText, ENT_QUOTES, 'UTF-8'); ?>">
+	<meta name="twitter:image" content="<?php echo htmlspecialchars($ogImageUrl, ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="icon" type="image/svg+xml" href="<?php echo htmlspecialchars(base_url('assets/img/karcisa-favicon.svg'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/tokens.css'), ENT_QUOTES, 'UTF-8'); ?>">
 	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/app.css'), ENT_QUOTES, 'UTF-8'); ?>">

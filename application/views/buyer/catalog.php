@@ -3,6 +3,12 @@ defined('BASEPATH') OR exit('No direct script access allowed');
 
 $this->load->view('layouts/stage_pass', array(
 	'pageTitle' => 'Karcisa: Pesan tiket acara dan konser',
+	'ogTitle' => 'Karcisa: Tiket acara dan konser resmi',
+	'ogDescription' => 'Pilih acara favoritmu, bayar otomatis, dan terima e-tiket PDF resmi dengan QR anti-duplikat langsung di WhatsApp atau Email.',
+	'ogImage' => base_url('assets/img/og-karcisa.jpg'),
+	'ogImageWidth' => 1200,
+	'ogImageHeight' => 630,
+	'ogUrl' => base_url(),
 	'activeNav' => 'catalog',
 	'scripts' => array('assets/js/catalog.js'),
 	'renderContent' => function () use ($events, $myOrders): string {
