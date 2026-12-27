@@ -198,6 +198,28 @@ if ( ! function_exists('ts_safe_return_url'))
 	}
 }
 
+if ( ! function_exists('ts_asset_url'))
+{
+	/**
+	 * Append a filemtime cache-buster (?v=...) so deploys immediately bypass Nginx/Cloudflare 7d cache.
+	 */
+	function ts_asset_url(string $relativePath): string
+	{
+		$clean = ltrim($relativePath, '/');
+		$url = base_url($clean);
+		$abs = defined('FCPATH') ? (FCPATH . str_replace('/', DIRECTORY_SEPARATOR, $clean)) : '';
+		if ($abs !== '' && is_file($abs))
+		{
+			$mtime = @filemtime($abs);
+			if ($mtime !== false && $mtime > 0)
+			{
+				return $url . '?v=' . $mtime;
+			}
+		}
+		return $url;
+	}
+}
+
 $titleText = isset($pageTitle) && $pageTitle !== '' ? (string) $pageTitle : 'Karcisa';
 $metaDescriptionText = isset($ogDescription) && trim((string) $ogDescription) !== ''
 	? trim((string) $ogDescription)
@@ -264,13 +286,13 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<meta name="twitter:title" content="<?php echo htmlspecialchars($ogTitleText, ENT_QUOTES, 'UTF-8'); ?>">
 	<meta name="twitter:description" content="<?php echo htmlspecialchars($metaDescriptionText, ENT_QUOTES, 'UTF-8'); ?>">
 	<meta name="twitter:image" content="<?php echo htmlspecialchars($ogImageUrl, ENT_QUOTES, 'UTF-8'); ?>">
-	<link rel="icon" type="image/svg+xml" href="<?php echo htmlspecialchars(base_url('assets/img/karcisa-favicon.svg'), ENT_QUOTES, 'UTF-8'); ?>">
-	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/tokens.css'), ENT_QUOTES, 'UTF-8'); ?>">
-	<link rel="stylesheet" href="<?php echo htmlspecialchars(base_url('assets/css/app.css'), ENT_QUOTES, 'UTF-8'); ?>">
-	<script src="<?php echo htmlspecialchars(base_url('assets/js/icons.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
-	<script src="<?php echo htmlspecialchars(base_url('assets/js/motion.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+	<link rel="icon" type="image/svg+xml" href="<?php echo htmlspecialchars(ts_asset_url('assets/img/karcisa-favicon.svg'), ENT_QUOTES, 'UTF-8'); ?>">
+	<link rel="stylesheet" href="<?php echo htmlspecialchars(ts_asset_url('assets/css/tokens.css'), ENT_QUOTES, 'UTF-8'); ?>">
+	<link rel="stylesheet" href="<?php echo htmlspecialchars(ts_asset_url('assets/css/app.css'), ENT_QUOTES, 'UTF-8'); ?>">
+	<script src="<?php echo htmlspecialchars(ts_asset_url('assets/js/icons.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+	<script src="<?php echo htmlspecialchars(ts_asset_url('assets/js/motion.js'), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php foreach ($scriptList as $scriptPath): ?>
-		<script src="<?php echo htmlspecialchars(base_url($scriptPath), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
+		<script src="<?php echo htmlspecialchars(ts_asset_url($scriptPath), ENT_QUOTES, 'UTF-8'); ?>" defer></script>
 	<?php endforeach; ?>
 </head>
 <body>
