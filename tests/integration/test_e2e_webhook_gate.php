@@ -24,6 +24,7 @@ $requiredFiles = array(
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/TicketSignerModule.php',
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/NotificationChannelSeam.php',
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/InAppMailboxAdapter.php',
+	TIKETSYNC_ROOT . '/application/libraries/tiketsync/PurePdfTicket.php',
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/SmtpEmailAdapter.php',
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/WhatsAppWebhookAdapter.php',
 	TIKETSYNC_ROOT . '/application/libraries/tiketsync/OutboxDispatcherModule.php',
@@ -977,6 +978,8 @@ if (is_resource($smtpProc))
 ts_assert($smtpRes['ok'] === true && (int) $smtpRes['http_status'] === 250, 'SMTP mock: SmtpEmailAdapter::send() succeeds with 250');
 $rawMime = is_file($smtpCaptureFile) ? (string) file_get_contents($smtpCaptureFile) : '';
 ts_assert(stripos($rawMime, 'Content-Transfer-Encoding: base64') !== false, 'SMTP mock: MIME header sets Content-Transfer-Encoding: base64');
+ts_assert(stripos($rawMime, 'multipart/mixed') !== false, 'SMTP mock: MIME uses multipart/mixed for HTML + PDF attachment');
+ts_assert(stripos($rawMime, 'application/pdf') !== false, 'SMTP mock: MIME includes application/pdf attachment');
 $mimeParts = explode("\r\n\r\n", $rawMime, 2);
 $mimeBody = isset($mimeParts[1]) ? $mimeParts[1] : '';
 $maxLineLen = 0;
@@ -988,9 +991,119 @@ foreach (explode("\r\n", $mimeBody) as $bodyLine)
 		$maxLineLen = $len;
 	}
 }
-ts_assert($mimeBody !== '' && $maxLineLen <= 76 && $maxLineLen <= 998, 'SMTP mock: every base64 MIME body line <= 76 bytes (strictly <= 998 RFC 5321 limit, max=' . $maxLineLen . ')');
-$decodedHtml = base64_decode(preg_replace('/\s+/', '', $mimeBody), true);
-ts_assert(is_string($decodedHtml) && strpos($decodedHtml, '<svg') !== false && strpos($decodedHtml, '<rect') !== false, 'SMTP mock: base64-decoded HTML preserves inline pure-SVG QR');
+ts_assert($mimeBody !== '' && $maxLineLen <= 998, 'SMTP mock: every multipart MIME body line <= 998 RFC 5321 limit (max=' . $maxLineLen . ')');
+$boundaryMatch = array();
+preg_match('/boundary="([^"]+)"/i', $rawMime, $boundaryMatch);
+$boundaryStr = isset($boundaryMatch[1]) ? $boundaryMatch[1] : '';
+$sections = $boundaryStr !== '' ? explode('--' . $boundaryStr, $mimeBody) : array();
+$decodedHtml = '';
+$decodedPdf = '';
+foreach ($sections as $sec)
+{
+	$secSplit = explode("\r\n\r\n", ltrim($sec, "\r\n"), 2);
+	if (count($secSplit) < 2) { continue; }
+	$secHdr = $secSplit[0];
+	$secBody = preg_replace('/\s+/', '', $secSplit[1]);
+	if (stripos($secHdr, 'text/html') !== false)
+	{
+		$decodedHtml = (string) base64_decode($secBody, true);
+	}
+	elseif (stripos($secHdr, 'application/pdf') !== false)
+	{
+		$decodedPdf = (string) base64_decode($secBody, true);
+	}
+}
+ts_assert($decodedHtml !== '' && strpos($decodedHtml, '<svg') !== false && strpos($decodedHtml, '<rect') !== false, 'SMTP mock: base64-decoded HTML preserves inline pure-SVG QR');
+ts_assert(strpos($decodedHtml, 'Terima kasih') !== false, 'SMTP mock: HTML body starts with thank-you message');
+ts_assert(substr($decodedPdf, 0, 5) === '%PDF-' && strpos($decodedPdf, '%%EOF') !== false, 'SMTP mock: attached PDF decodes cleanly (%PDF- ... %%EOF)');
+
+// PurePdfTicket + thank-you caption + EAI telemetry redaction checks
+$pdfSampleId1 = TicketSignerModule::generatePublicId();
+$pdfSampleId2 = TicketSignerModule::generatePublicId();
+$pdfMeta = array(
+	'order_code' => 'ORD-PDF-TEST-01',
+	'event_title' => 'Soundwave Campus Fest 2027',
+	'event_date' => '2027-01-20 18:30:00',
+	'venue' => 'Aula Utama Kampus',
+	'tier_name' => 'Festival',
+	'holder_name' => 'Budi Santoso',
+	'qty' => 2,
+	'total_amount_idr' => 150000,
+	'paid_at' => '2026-12-27 16:45:00',
+);
+$pdfBin = PurePdfTicket::renderOrderPdf($pdfMeta, array(
+	array('ticket_public_id' => $pdfSampleId1, 'ticket_index' => 1, 'qr_token' => $ticketSigner->signTicket($pdfSampleId1)),
+	array('ticket_public_id' => $pdfSampleId2, 'ticket_index' => 2, 'qr_token' => $ticketSigner->signTicket($pdfSampleId2)),
+));
+ts_assert(substr($pdfBin, 0, 8) === '%PDF-1.4' && strpos($pdfBin, '/Count 2') !== false && strpos($pdfBin, 'Rp 150.000') !== false && strpos($pdfBin, '%%EOF') !== false, 'PurePdfTicket: valid 2-page vector PDF with receipt total');
+$caption = PurePdfTicket::formatReceiptCaption($pdfMeta, 'https://karcisa.ptradev.my.id/order/ORD-PDF-TEST-01?k=abc');
+ts_assert(strpos($caption, 'Terima kasih') === 0 && strpos($caption, 'ORD-PDF-TEST-01') !== false && strpos($caption, 'Rp 150.000') !== false, 'PurePdfTicket: caption starts with Terima kasih and includes receipt details');
+
+// Verify WA webhook adapter sends PDF base64 + filename + thank-you caption
+$waPort = 18980 + (getmypid() % 100);
+$waCaptureFile = sys_get_temp_dir() . '/ts_wa_capture_' . getmypid() . '.json';
+@unlink($waCaptureFile);
+$waServerScript = sys_get_temp_dir() . '/ts_wa_server_' . getmypid() . '.php';
+file_put_contents($waServerScript, "<?php\n"
+	. "\$sock = stream_socket_server('tcp://127.0.0.1:" . $waPort . "', \$en, \$es);\n"
+	. "if (!\$sock) exit(1);\n"
+	. "\$c = @stream_socket_accept(\$sock, 5);\n"
+	. "if (\$c) {\n"
+	. "  \$raw = ''; \$cl = 0;\n"
+	. "  while ((\$h = fgets(\$c)) !== false) {\n"
+	. "    if (trim(\$h) === '') break;\n"
+	. "    if (stripos(\$h, 'Content-Length:') === 0) \$cl = (int) trim(substr(\$h, 15));\n"
+	. "  }\n"
+	. "  while (strlen(\$raw) < \$cl) { \$chunk = fread(\$c, \$cl - strlen(\$raw)); if (\$chunk === false || \$chunk === '') break; \$raw .= \$chunk; }\n"
+	. "  file_put_contents(" . var_export($waCaptureFile, true) . ", \$raw);\n"
+	. "  \$resp = '{\"ok\":true,\"mode\":\"pdf_document\"}';\n"
+	. "  fwrite(\$c, \"HTTP/1.1 200 OK\\r\\nContent-Type: application/json\\r\\nContent-Length: \" . strlen(\$resp) . \"\\r\\nConnection: close\\r\\n\\r\\n\" . \$resp);\n"
+	. "  fclose(\$c);\n"
+	. "}\n"
+	. "fclose(\$sock);\n");
+$waPipes = array();
+$waProc = proc_open(
+	array(PHP_BINARY, $waServerScript),
+	array(0 => array('pipe', 'r'), 1 => array('pipe', 'w'), 2 => array('pipe', 'w')),
+	$waPipes
+);
+usleep(200000);
+$waAdapterPdf = new WhatsAppWebhookAdapter($ticketSigner, array(
+	'url' => 'http://127.0.0.1:' . $waPort . '/send',
+	'bearer_token' => 'test-wa-token',
+	'timeout' => 5,
+));
+$waPdfRes = $waAdapterPdf->send(array(
+	'order_code' => 'ORD-WA-PDF-01',
+	'recipient' => '081234567890',
+	'correlation_id' => 'corr-wa-pdf-01',
+	'payload_json' => json_encode(array_merge($pdfMeta, array(
+		'order_code' => 'ORD-WA-PDF-01',
+		'ticket_public_ids' => array($pdfSampleId1),
+	))),
+));
+if (is_resource($waProc))
+{
+	foreach ($waPipes as $wp) { if (is_resource($wp)) fclose($wp); }
+	proc_close($waProc);
+}
+$waSent = is_file($waCaptureFile) ? json_decode((string) file_get_contents($waCaptureFile), true) : array();
+ts_assert($waPdfRes['ok'] === true, 'WA mock: WhatsAppWebhookAdapter::send() succeeds with PDF');
+ts_assert(is_array($waSent) && ($waSent['to'] ?? '') === '6281234567890', 'WA mock: recipient normalized to 6281234567890');
+ts_assert(is_array($waSent) && strpos((string) ($waSent['message'] ?? ''), 'Terima kasih') === 0, 'WA mock: caption starts with Terima kasih');
+ts_assert(is_array($waSent) && ($waSent['pdf_filename'] ?? '') === 'Karcisa-ORD-WA-PDF-01.pdf', 'WA mock: pdf_filename set cleanly');
+$waDecodedPdf = is_array($waSent) ? base64_decode((string) ($waSent['pdf_base64'] ?? ''), true) : false;
+ts_assert(is_string($waDecodedPdf) && substr($waDecodedPdf, 0, 5) === '%PDF-' && strpos($waDecodedPdf, '%%EOF') !== false, 'WA mock: pdf_base64 decodes to valid PDF document');
+@unlink($waCaptureFile);
+@unlink($waServerScript);
+
+$sanitizedTel = EaiTelemetryModule::sanitizePayload(array(
+	'order_code' => 'ORD-WA-PDF-01',
+	'pdf_base64' => 'JVBERi0xLjQ=',
+	'pdf_filename' => 'Karcisa-ORD-WA-PDF-01.pdf',
+));
+ts_assert(($sanitizedTel['pdf_base64'] ?? '') === '[REDACTED]' && ($sanitizedTel['pdf_filename'] ?? '') === '[REDACTED]', 'EaiTelemetryModule redacts pdf_base64 and pdf_filename');
+
 @unlink($smtpCaptureFile);
 @unlink($smtpServerScript);
 

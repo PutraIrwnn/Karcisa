@@ -81,7 +81,7 @@ class OutboxDispatcherModule
 		$this->adapters = array(
 			'IN_APP_MAILBOX' => new InAppMailboxAdapter(),
 			'SMTP_EMAIL' => new SmtpEmailAdapter($signer),
-			'WA_WEBHOOK' => new WhatsAppWebhookAdapter(),
+			'WA_WEBHOOK' => new WhatsAppWebhookAdapter($signer),
 		);
 		foreach ($adapters as $channel => $adapter)
 		{

@@ -30,6 +30,8 @@ class EaiTelemetryModule
 		'access_token',
 		'access_salt',
 		'ticket_url',
+		'pdf_base64',
+		'pdf_filename',
 		'charge_id',
 		'signature',
 		'x-service-signature',

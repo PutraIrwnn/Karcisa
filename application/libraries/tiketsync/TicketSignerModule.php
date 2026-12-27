@@ -144,7 +144,11 @@ class TicketSignerModule
 		$qty = (int) ($orderPayload['qty'] ?? 0);
 		$eventRef = trim((string) ($orderPayload['event_ref'] ?? ''));
 		$eventTitle = trim((string) ($orderPayload['event_title_snapshot'] ?? ($orderPayload['event_title'] ?? $eventRef)));
+		$eventDate = trim((string) ($orderPayload['event_date'] ?? ''));
+		$venue = trim((string) ($orderPayload['venue'] ?? ''));
 		$tierName = trim((string) ($orderPayload['tier_name_snapshot'] ?? ($orderPayload['tier_name'] ?? 'Tiket')));
+		$totalAmountIdr = max(0, (int) ($orderPayload['total_amount_idr'] ?? 0));
+		$paidAt = trim((string) ($orderPayload['paid_at'] ?? ''));
 		$holderName = trim((string) ($orderPayload['holder_name'] ?? ($orderPayload['buyer_name'] ?? '')));
 		$holderEmail = trim((string) ($orderPayload['holder_email'] ?? ($orderPayload['buyer_email'] ?? '')));
 		$holderPhone = trim((string) ($orderPayload['holder_phone'] ?? ($orderPayload['buyer_phone'] ?? '')));
@@ -222,9 +226,13 @@ class TicketSignerModule
 				'order_code' => $orderCode,
 				'event_ref' => $eventRef,
 				'event_title' => $eventTitle,
+				'event_date' => $eventDate,
+				'venue' => substr($venue, 0, 160),
 				'tier_name' => $tierName,
 				'holder_name' => $holderName,
 				'qty' => count($tickets),
+				'total_amount_idr' => $totalAmountIdr,
+				'paid_at' => $paidAt !== '' ? $paidAt : $nowSql,
 				'ticket_public_ids' => $publicIds,
 				'delivery_channel' => in_array($deliveryChannel, array('EMAIL', 'WHATSAPP'), true) ? $deliveryChannel : 'ALL',
 				'issued_at' => $nowSql,

@@ -84,14 +84,20 @@ function startKarcisaServer() {
         }
 
         let body = '';
+        let tooLarge = false;
         req.on('data', (chunk) => {
             body += chunk;
-            if (body.length > 32768) {
+            // Allow up to 1 MB JSON body for in-memory base64 PDF e-tickets (never persisted to disk).
+            if (body.length > 1048576) {
+                tooLarge = true;
                 req.destroy();
             }
         });
 
         req.on('end', async () => {
+            if (tooLarge) {
+                return sendJson(res, 413, { ok: false, error: 'payload_too_large' });
+            }
             let payload;
             try {
                 payload = JSON.parse(body || '{}');
@@ -109,11 +115,30 @@ function startKarcisaServer() {
             }
 
             try {
-                const sent = await activeSocket.sendMessage(jid, { text: message });
+                let content;
+                if (typeof payload.pdf_base64 === 'string' && payload.pdf_base64.trim() !== '') {
+                    const pdfBuffer = Buffer.from(payload.pdf_base64, 'base64');
+                    if (pdfBuffer.length < 5 || pdfBuffer.subarray(0, 5).toString('ascii') !== '%PDF-') {
+                        return sendJson(res, 422, { ok: false, error: 'invalid_pdf_payload' });
+                    }
+                    const rawName = String(payload.pdf_filename || `Karcisa-${payload.order_code || 'tiket'}.pdf`);
+                    const safeName = rawName.replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'Karcisa-tiket.pdf';
+                    content = {
+                        document: pdfBuffer,
+                        mimetype: 'application/pdf',
+                        fileName: safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`,
+                        caption: message,
+                    };
+                } else {
+                    content = { text: message };
+                }
+
+                const sent = await activeSocket.sendMessage(jid, content);
                 return sendJson(res, 200, {
                     ok: true,
                     to: jid,
                     order_code: payload.order_code || null,
+                    mode: content.document ? 'pdf_document' : 'text',
                     message_id: sent?.key?.id || null,
                 });
             } catch (err) {

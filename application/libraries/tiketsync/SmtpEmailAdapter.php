@@ -28,6 +28,11 @@ if ( ! class_exists('PureSvgQr', false))
 	require_once __DIR__ . '/PureSvgQr.php';
 }
 
+if ( ! class_exists('PurePdfTicket', false))
+{
+	require_once __DIR__ . '/PurePdfTicket.php';
+}
+
 /**
  * Optional VPS SMTP HTML email adapter with 3s connect timeout.
  * Dynamically recomputes inline SVG QR codes in memory at send time; never stores tokens in DB.
@@ -171,22 +176,54 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 			$encodedSubject = '=?UTF-8?B?' . base64_encode($subject) . '?=';
 			$encodedFromName = '=?UTF-8?B?' . base64_encode($fromName) . '?=';
 			$msgId = '<' . bin2hex(random_bytes(12)) . '@' . $ehloHost . '>';
-			$headers = array(
-				'Date: ' . date('r'),
-				'Message-ID: ' . $msgId,
-				'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
-				'To: <' . $recipient . '>',
-				'Subject: ' . $encodedSubject,
-				'MIME-Version: 1.0',
-				'Content-Type: text/html; charset=UTF-8',
-				'Content-Transfer-Encoding: base64',
-			);
-			$encodedBody = chunk_split(base64_encode($htmlBody), 76, "\r\n");
-			if ($encodedBody !== '' && substr($encodedBody, -2) !== "\r\n")
+			$pdfAttachment = $this->buildPdfAttachment($outboxRow);
+
+			if ($pdfAttachment !== null)
 			{
-				$encodedBody .= "\r\n";
+				$boundary = 'karcisa-' . bin2hex(random_bytes(12));
+				$headers = array(
+					'Date: ' . date('r'),
+					'Message-ID: ' . $msgId,
+					'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
+					'To: <' . $recipient . '>',
+					'Subject: ' . $encodedSubject,
+					'MIME-Version: 1.0',
+					'Content-Type: multipart/mixed; boundary="' . $boundary . '"',
+				);
+				$htmlB64 = chunk_split(base64_encode($htmlBody), 76, "\r\n");
+				$pdfB64 = chunk_split(base64_encode($pdfAttachment['bytes']), 76, "\r\n");
+				$safePdfName = $pdfAttachment['filename'];
+				$mimeBody = '--' . $boundary . "\r\n"
+					. "Content-Type: text/html; charset=UTF-8\r\n"
+					. "Content-Transfer-Encoding: base64\r\n\r\n"
+					. $htmlB64 . "\r\n"
+					. '--' . $boundary . "\r\n"
+					. 'Content-Type: application/pdf; name="' . $safePdfName . "\"\r\n"
+					. "Content-Transfer-Encoding: base64\r\n"
+					. 'Content-Disposition: attachment; filename="' . $safePdfName . "\"\r\n\r\n"
+					. $pdfB64 . "\r\n"
+					. '--' . $boundary . "--\r\n";
+				fwrite($socket, implode("\r\n", $headers) . "\r\n\r\n" . $mimeBody . ".\r\n");
 			}
-			fwrite($socket, implode("\r\n", $headers) . "\r\n\r\n" . $encodedBody . ".\r\n");
+			else
+			{
+				$headers = array(
+					'Date: ' . date('r'),
+					'Message-ID: ' . $msgId,
+					'From: ' . $encodedFromName . ' <' . $fromEmail . '>',
+					'To: <' . $recipient . '>',
+					'Subject: ' . $encodedSubject,
+					'MIME-Version: 1.0',
+					'Content-Type: text/html; charset=UTF-8',
+					'Content-Transfer-Encoding: base64',
+				);
+				$encodedBody = chunk_split(base64_encode($htmlBody), 76, "\r\n");
+				if ($encodedBody !== '' && substr($encodedBody, -2) !== "\r\n")
+				{
+					$encodedBody .= "\r\n";
+				}
+				fwrite($socket, implode("\r\n", $headers) . "\r\n\r\n" . $encodedBody . ".\r\n");
+			}
 			$expect(array(250));
 
 			$writeCmd('QUIT');
@@ -240,9 +277,55 @@ class SmtpEmailAdapter implements NotificationChannelSeam
 		return '<!DOCTYPE html><html lang="id"><body style="font-family:Inter,Arial,sans-serif;background:#F8F7F4;color:#111827;padding:24px;">'
 			. '<div style="max-width:520px;margin:0 auto;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:12px;padding:24px;">'
 			. '<h1 style="margin:0 0 8px;font-size:20px;">' . $eventTitle . '</h1>'
-			. '<p style="margin:0 0 16px;color:#4B5563;">Halo ' . $holderName . ', pesanan <strong>' . $orderCode . '</strong> telah terbit.</p>'
+			. '<p style="margin:0 0 12px;color:#111827;">Terima kasih telah membeli tiket di Karcisa.</p>'
+			. '<p style="margin:0 0 16px;color:#4B5563;">Halo ' . $holderName . ', pembayaran untuk pesanan <strong>' . $orderCode . '</strong> telah kami terima (LUNAS). File PDF bukti pembayaran dan kode QR resmi terlampir pada email ini.</p>'
 			. $qrBlocks
-			. '<p style="margin:16px 0 0;font-size:12px;color:#6B7280;">Tunjukkan kode QR di atas saat check-in di gate.</p>'
+			. '<p style="margin:16px 0 0;font-size:12px;color:#6B7280;">Simpan lampiran PDF sebagai cadangan offline dan tunjukkan kode QR saat check-in di gate.</p>'
 			. '</div></body></html>';
+	}
+
+	/**
+	 * Dynamically generate an in-memory PDF ticket & receipt attachment when signer is available.
+	 *
+	 * @return array{filename:string,bytes:string}|null
+	 */
+	private function buildPdfAttachment(array $outboxRow): ?array
+	{
+		if ($this->signer === null)
+		{
+			return null;
+		}
+		$meta = json_decode((string) ($outboxRow['payload_json'] ?? '{}'), true);
+		if ( ! is_array($meta))
+		{
+			return null;
+		}
+		$publicIds = (isset($meta['ticket_public_ids']) && is_array($meta['ticket_public_ids']))
+			? $meta['ticket_public_ids']
+			: array();
+		$entries = array();
+		foreach ($publicIds as $idx => $publicId)
+		{
+			$cleanId = strtolower(trim((string) $publicId));
+			if (preg_match('/^[a-f0-9]{32}$/', $cleanId) !== 1)
+			{
+				continue;
+			}
+			$entries[] = array(
+				'ticket_public_id' => $cleanId,
+				'ticket_index' => $idx + 1,
+				'qr_token' => $this->signer->signTicket($cleanId),
+			);
+		}
+		if (empty($entries))
+		{
+			return null;
+		}
+		$orderCode = (string) ($meta['order_code'] ?? ($outboxRow['order_code'] ?? ''));
+		$meta['order_code'] = $orderCode;
+		return array(
+			'filename' => PurePdfTicket::safeFileName($orderCode),
+			'bytes' => PurePdfTicket::renderOrderPdf($meta, $entries),
+		);
 	}
 }
