@@ -151,6 +151,40 @@
 			return root.querySelectorAll('.ticket-card[data-ticket-status="ISSUED"]').length > 0;
 		}
 
+		function spawnPaperSpecks(card) {
+			var tear = card.querySelector('.ticket-tear');
+			if (!tear) {
+				return;
+			}
+			var holder = document.createElement('div');
+			holder.className = 'ticket-tear-specks';
+			holder.setAttribute('aria-hidden', 'true');
+			var count = 10;
+			for (var i = 0; i < count; i++) {
+				var speck = document.createElement('span');
+				speck.className = 'ticket-tear-speck';
+				var leftPct = 8 + (i * (84 / (count - 1)));
+				var delayMs = Math.round(90 + (i * 28));
+				var dx = Math.round((Math.random() - 0.5) * 34);
+				var dy = Math.round(22 + Math.random() * 34);
+				var rot = Math.round((Math.random() - 0.5) * 320);
+				var dur = Math.round(620 + Math.random() * 340);
+				speck.style.left = leftPct + '%';
+				speck.style.setProperty('--speck-delay', delayMs + 'ms');
+				speck.style.setProperty('--speck-dx', dx + 'px');
+				speck.style.setProperty('--speck-dy', dy + 'px');
+				speck.style.setProperty('--speck-rot', rot + 'deg');
+				speck.style.setProperty('--speck-dur', dur + 'ms');
+				holder.appendChild(speck);
+			}
+			tear.appendChild(holder);
+			window.setTimeout(function () {
+				if (holder.parentNode) {
+					holder.parentNode.removeChild(holder);
+				}
+			}, 1350);
+		}
+
 		function tearTicketCard(card, checkedInAt) {
 			var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 			card.setAttribute('data-ticket-status', 'CHECKED_IN');
@@ -175,16 +209,17 @@
 			}
 			if (navigator.vibrate) {
 				try {
-					navigator.vibrate([45, 30, 80]);
+					navigator.vibrate([35, 25, 55]);
 				} catch (e) {
 					// Ignore unsupported vibrate
 				}
 			}
 			card.classList.add('is-tearing');
+			spawnPaperSpecks(card);
 			window.setTimeout(function () {
 				card.classList.remove('is-tearing');
 				card.classList.add('is-torn');
-			}, 920);
+			}, 1320);
 		}
 
 		function handleTicketStates(ticketList) {
