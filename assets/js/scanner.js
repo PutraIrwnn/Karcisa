@@ -388,9 +388,12 @@
 		// Prime audio context on user gesture so beep tones play reliably on mobile browsers.
 		getAudioContext();
 
-		if (!scanner) {
-			scanner = new window.Html5Qrcode('qr-reader');
+		// Clear placeholder DOM before html5-qrcode mounts <video> so Android flex layout never collapses it.
+		readerEl.innerHTML = '';
+		if (scanner) {
+			try { scanner.clear(); } catch (e) {}
 		}
+		scanner = new window.Html5Qrcode('qr-reader');
 
 		startPending = true;
 		stopRequested = false;
@@ -398,44 +401,101 @@
 		if (stopCamBtn) { stopCamBtn.disabled = false; }
 		setCameraStatus('Meminta akses kamera belakang...');
 
-		scanner.start(
-			{ facingMode: 'environment' },
-			{ fps: 10, qrbox: { width: 220, height: 220 } },
-			function onScanSuccess(decodedText) {
-				if (selectingEvent || stopRequested) {
-					return;
-				}
-				var now = Date.now();
-				if (decodedText === lastDecodedText && (now - lastDecodedAt) < DEBOUNCE_MS) {
-					return;
-				}
-				lastDecodedText = decodedText;
-				lastDecodedAt = now;
-				submitToken(decodedText, 'camera');
-			},
-			function onScanFailure() {
-				// Ignore frame-by-frame decode misses.
+		var scanConfig = {
+			fps: 10,
+			qrbox: function (viewfinderWidth, viewfinderHeight) {
+				var minEdge = Math.min(viewfinderWidth || 240, viewfinderHeight || 240);
+				var size = Math.max(140, Math.min(240, Math.floor(minEdge * 0.72)));
+				return { width: size, height: size };
 			}
-		)
-			.then(function () {
-				startPending = false;
-				cameraRunning = true;
-				if (stopRequested) {
-					stopCamera();
+		};
+
+		var onDecode = function (decodedText) {
+			if (selectingEvent || stopRequested) {
+				return;
+			}
+			var now = Date.now();
+			if (decodedText === lastDecodedText && (now - lastDecodedAt) < DEBOUNCE_MS) {
+				return;
+			}
+			lastDecodedText = decodedText;
+			lastDecodedAt = now;
+			submitToken(decodedText, 'camera');
+		};
+
+		var onFrameMiss = function () {
+			// Ignore frame-by-frame decode misses.
+		};
+
+		var ensureInlinePlayback = function () {
+			if (!readerEl) { return; }
+			var vid = readerEl.querySelector('video');
+			if (!vid) { return; }
+			vid.setAttribute('playsinline', '');
+			vid.setAttribute('webkit-playsinline', '');
+			vid.setAttribute('autoplay', '');
+			vid.muted = true;
+			if (typeof vid.play === 'function') {
+				vid.play().catch(function () {});
+			}
+		};
+
+		var onStarted = function () {
+			startPending = false;
+			cameraRunning = true;
+			if (stopRequested) {
+				stopCamera();
+				return;
+			}
+			if (readerEl) { readerEl.classList.add('is-scanning'); }
+			ensureInlinePlayback();
+			window.setTimeout(ensureInlinePlayback, 250);
+			if (stopCamBtn) { stopCamBtn.disabled = false; }
+			setCameraStatus('Kamera aktif. Arahkan kode QR tiket ke bingkai pemindaian.');
+		};
+
+		var onStartFailed = function (err) {
+			startPending = false;
+			stopRequested = false;
+			cameraRunning = false;
+			if (startCamBtn) { startCamBtn.disabled = false; }
+			if (stopCamBtn) { stopCamBtn.disabled = true; }
+			restoreCameraPlaceholder();
+			var errText = '';
+			if (err) {
+				errText = typeof err === 'string' ? err : (err.name || err.message || '');
+			}
+			setCameraStatus('Gagal membuka kamera' + (errText ? ' (' + errText + ')' : '') + '. Gunakan input manual atau USB.');
+		};
+
+		scanner.start({ facingMode: 'environment' }, scanConfig, onDecode, onFrameMiss)
+			.then(onStarted)
+			.catch(function (firstErr) {
+				// Fallback for Android devices with virtual/depth cameras: enumerate and pick rear camera by ID.
+				if (!window.Html5Qrcode || typeof window.Html5Qrcode.getCameras !== 'function') {
+					onStartFailed(firstErr);
 					return;
 				}
-				if (readerEl) { readerEl.classList.add('is-scanning'); }
-				if (stopCamBtn) { stopCamBtn.disabled = false; }
-				setCameraStatus('Kamera aktif. Arahkan kode QR tiket ke bingkai pemindaian.');
-			})
-			.catch(function () {
-				startPending = false;
-				stopRequested = false;
-				cameraRunning = false;
-				if (startCamBtn) { startCamBtn.disabled = false; }
-				if (stopCamBtn) { stopCamBtn.disabled = true; }
-				restoreCameraPlaceholder();
-				setCameraStatus('Izin kamera ditolak atau tidak tersedia. Gunakan input manual atau USB.');
+				window.Html5Qrcode.getCameras()
+					.then(function (devices) {
+						if (!Array.isArray(devices) || devices.length === 0) {
+							onStartFailed(firstErr);
+							return;
+						}
+						var picked = devices[0];
+						for (var idx = 0; idx < devices.length; idx++) {
+							var lbl = String(devices[idx].label || '');
+							if (/back|rear|environment|belakang/i.test(lbl)) {
+								picked = devices[idx];
+								break;
+							}
+						}
+						scanner = new window.Html5Qrcode('qr-reader');
+						return scanner.start(picked.id, scanConfig, onDecode, onFrameMiss).then(onStarted);
+					})
+					.catch(function (secondErr) {
+						onStartFailed(secondErr || firstErr);
+					});
 			});
 	}
 

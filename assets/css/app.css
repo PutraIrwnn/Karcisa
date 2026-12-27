@@ -3391,6 +3391,25 @@ select:disabled,
 /* Live Gate Scanner active laser beam & crisp verdict feedback */
 .mc-camera-stage.is-scanning {
 	position: relative;
+	display: block;
+	min-height: 280px;
+}
+
+.mc-camera-stage.is-scanning > video,
+.mc-camera-stage.is-scanning video {
+	width: 100% !important;
+	max-width: 100% !important;
+	height: auto !important;
+	min-height: 260px;
+	display: block !important;
+	opacity: 1 !important;
+	visibility: visible !important;
+	object-fit: cover;
+	background-color: #000000;
+}
+
+.mc-camera-stage.is-scanning #qr-shaded-region {
+	pointer-events: none;
 }
 
 .mc-camera-stage.is-scanning::after {
