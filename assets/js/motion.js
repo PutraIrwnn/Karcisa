@@ -511,4 +511,140 @@
 	initTicketFoil();
 	initPosterSheen();
 	initCatalogFilterPulse();
+
+	// 7. Branded Curtain Intro (1x per session on catalog landing, skippable)
+	function initCurtainIntro() {
+		var introEl = document.getElementById('karcisa-intro');
+		if (!introEl) {
+			return;
+		}
+		var seen = false;
+		var wipedIn = false;
+		try {
+			seen = window.sessionStorage && window.sessionStorage.getItem('karcisa_intro_seen') === '1';
+			wipedIn = window.sessionStorage && window.sessionStorage.getItem('karcisa_wipe_in') === '1';
+		} catch (e) {}
+		if (seen || wipedIn) {
+			introEl.classList.add('is-done');
+			return;
+		}
+		try {
+			if (window.sessionStorage) {
+				window.sessionStorage.setItem('karcisa_intro_seen', '1');
+			}
+		} catch (e) {}
+
+		var dismissed = false;
+		var timer = null;
+		function dismiss() {
+			if (dismissed) {
+				return;
+			}
+			dismissed = true;
+			if (timer !== null) {
+				window.clearTimeout(timer);
+				timer = null;
+			}
+			introEl.classList.add('is-leaving');
+			window.setTimeout(function () {
+				introEl.classList.add('is-done');
+			}, 640);
+		}
+		var skipBtn = document.getElementById('karcisa-intro-skip');
+		if (skipBtn) {
+			skipBtn.addEventListener('click', dismiss);
+		}
+		introEl.addEventListener('click', function (ev) {
+			if (ev.target === introEl) {
+				dismiss();
+			}
+		});
+		timer = window.setTimeout(dismiss, 880);
+	}
+
+	// 8. Cross-page horizontal ticket-wipe transition (Jelajahi acara <-> Tiket saya)
+	function initPageWipe() {
+		var wipeEl = document.getElementById('page-wipe');
+		var wipeLabel = document.getElementById('page-wipe-label');
+		if (!wipeEl) {
+			return;
+		}
+		var arriving = false;
+		try {
+			arriving = window.sessionStorage && window.sessionStorage.getItem('karcisa_wipe_in') === '1';
+			if (arriving) {
+				window.sessionStorage.removeItem('karcisa_wipe_in');
+			}
+		} catch (e) {}
+		if (arriving) {
+			wipeEl.classList.add('is-instant-hold');
+			window.requestAnimationFrame(function () {
+				window.setTimeout(function () {
+					wipeEl.classList.remove('is-instant-hold');
+					wipeEl.classList.add('is-cleared');
+				}, 50);
+			});
+		}
+
+		var links = Array.prototype.slice.call(document.querySelectorAll('[data-page-wipe]'));
+		links.forEach(function (link) {
+			link.addEventListener('click', function (ev) {
+				var href = link.getAttribute('href');
+				if (!href || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button !== 0) {
+					return;
+				}
+				ev.preventDefault();
+				if (wipeLabel) {
+					wipeLabel.textContent = link.getAttribute('data-page-wipe') || 'Karcisa';
+				}
+				try {
+					if (window.sessionStorage) {
+						window.sessionStorage.setItem('karcisa_wipe_in', '1');
+					}
+				} catch (e) {}
+				wipeEl.classList.remove('is-cleared');
+				wipeEl.classList.add('is-entering');
+				window.setTimeout(function () {
+					window.location.href = href;
+				}, 180);
+			});
+		});
+	}
+
+	// 9. Hero 4-event vertical lineup auto-cycle
+	function initHeroLineup() {
+		var box = document.getElementById('hero-lineup');
+		if (!box) {
+			return;
+		}
+		var items = Array.prototype.slice.call(box.querySelectorAll('.hero-lineup-card'));
+		if (items.length < 2) {
+			return;
+		}
+		var idx = 0;
+		var paused = false;
+		box.addEventListener('mouseenter', function () { paused = true; });
+		box.addEventListener('mouseleave', function () { paused = false; });
+		items.forEach(function (item, i) {
+			item.addEventListener('mouseenter', function () {
+				idx = i;
+				items.forEach(function (el, j) {
+					el.classList.toggle('is-active', j === i);
+				});
+			});
+		});
+		window.setInterval(function () {
+			if (paused || document.hidden) {
+				return;
+			}
+			idx = (idx + 1) % items.length;
+			items.forEach(function (el, j) {
+				el.classList.toggle('is-active', j === idx);
+			});
+		}, 3600);
+	}
+
+	initCurtainIntro();
+	initPageWipe();
+	initHeroLineup();
 })();

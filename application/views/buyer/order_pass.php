@@ -20,7 +20,7 @@ $this->load->view('layouts/stage_pass', array(
 		$statusMeta = array(
 			'HELD' => array('label' => 'Menunggu pembayaran', 'cls' => 'status-pending', 'alert' => 'alert-pending', 'icon' => 'clock', 'desc' => 'Kuota tiket sedang ditahan. Selesaikan pembayaran sebelum batas waktu berakhir.'),
 			'PAID_PENDING_FULFILLMENT' => array('label' => 'Menerbitkan tiket', 'cls' => 'status-pending', 'alert' => 'alert-pending', 'icon' => 'refresh', 'desc' => 'Pembayaran sudah tercatat. Sistem sedang menerbitkan tiket QR Anda.'),
-			'PAID' => array('label' => 'Lunas', 'cls' => 'status-valid', 'alert' => 'alert-valid', 'icon' => 'check', 'desc' => 'Tiket QR sudah terbit dan siap dipindai di pintu masuk.'),
+			'PAID' => array('label' => 'Lunas', 'cls' => 'status-valid', 'alert' => 'alert-valid', 'icon' => 'check', 'desc' => 'Tiket QR sudah aktif dan siap di-scan di pintu masuk.'),
 			'EXPIRED' => array('label' => 'Kedaluwarsa', 'cls' => 'status-neutral', 'alert' => 'alert-neutral', 'icon' => 'clock', 'desc' => 'Batas waktu pembayaran berakhir dan kuota telah dikembalikan.'),
 			'CANCELLED' => array('label' => 'Dibatalkan', 'cls' => 'status-invalid', 'alert' => 'alert-error', 'icon' => 'alert', 'desc' => 'Pesanan dibatalkan dan kuota sudah dikembalikan ke stok acara.'),
 			'PAID_LATE_CONFLICT' => array('label' => 'Perlu tindak lanjut', 'cls' => 'status-invalid', 'alert' => 'alert-error', 'icon' => 'alert', 'desc' => 'Pembayaran diterima setelah kuota habis. Hubungi panitia expo dengan menyertakan kode pesanan.'),
@@ -94,6 +94,16 @@ $this->load->view('layouts/stage_pass', array(
 						<dt>Tiket terbit</dt>
 						<dd class="tabular"><?php echo (int) $order['issued_ticket_count']; ?> dari <?php echo (int) $order['qty']; ?></dd>
 					</div>
+					<div class="summary-row">
+						<dt>Pengiriman e-tiket</dt>
+						<?php
+						$delCh = strtoupper((string) ($order['delivery_channel'] ?? 'EMAIL'));
+						$delDest = ($delCh === 'WHATSAPP' && ! empty($order['buyer_phone']))
+							? ('WhatsApp (' . (string) $order['buyer_phone'] . ')')
+							: ('Email (' . (string) ($order['buyer_email'] ?? '') . ')');
+						?>
+						<dd><?php echo htmlspecialchars($delDest, ENT_QUOTES, 'UTF-8'); ?></dd>
+					</div>
 					<?php if ($status === 'HELD'): ?>
 						<div class="summary-row">
 							<dt>Sisa waktu tahan</dt>
@@ -134,7 +144,7 @@ $this->load->view('layouts/stage_pass', array(
 						<?php foreach ($tickets as $ticket): ?>
 							<?php
 							$tStatus = (string) ($ticket['status'] ?? 'ISSUED');
-							$tLabel = $tStatus === 'CHECKED_IN' ? 'Sudah masuk' : ($tStatus === 'VOIDED' ? 'Dibatalkan' : 'Siap dipindai');
+							$tLabel = $tStatus === 'CHECKED_IN' ? 'Sudah masuk' : ($tStatus === 'VOIDED' ? 'Dibatalkan' : 'Aktif');
 							$tCls = $tStatus === 'CHECKED_IN' ? 'status-neutral' : ($tStatus === 'VOIDED' ? 'status-invalid' : 'status-valid');
 							$tIcon = $tStatus === 'VOIDED' ? 'alert' : 'check';
 							$tIndex = (int) ($ticket['ticket_index'] ?? 1);

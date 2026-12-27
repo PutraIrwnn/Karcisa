@@ -152,9 +152,30 @@ $this->load->view('layouts/stage_pass', array(
 								<input id="buyer_email" class="input" type="email" name="buyer_email" maxlength="160" autocomplete="email" data-email-suggest autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" placeholder="nama@gmail.com" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
 							</div>
 							<div class="field">
-								<label class="field-label" for="buyer_phone">Nomor WhatsApp <span class="field-optional">(opsional)</span></label>
+								<label class="field-label" for="buyer_phone">Nomor WhatsApp <span class="field-optional" data-wa-required-label>(opsional)</span></label>
 								<input id="buyer_phone" class="input" type="tel" name="buyer_phone" maxlength="32" autocomplete="tel" placeholder="08xxxxxxxxxx"<?php echo $hasAvailable ? '' : ' disabled'; ?>>
 							</div>
+
+							<fieldset class="form-fieldset" style="margin-top: var(--space-2);">
+								<legend class="form-legend">Kirim e-tiket lewat</legend>
+								<div class="delivery-grid">
+									<label class="delivery-option is-selected">
+										<input type="radio" name="delivery_channel" value="EMAIL" checked required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+										<span class="delivery-option-body">
+											<strong>Email</strong>
+											<span>E-tiket dan QR dikirim ke alamat email Anda.</span>
+										</span>
+									</label>
+									<label class="delivery-option">
+										<input type="radio" name="delivery_channel" value="WHATSAPP" required<?php echo $hasAvailable ? '' : ' disabled'; ?>>
+										<span class="delivery-option-body">
+											<strong>WhatsApp</strong>
+											<span>Notifikasi dan tautan e-tiket dikirim ke nomor WA Anda.</span>
+										</span>
+									</label>
+								</div>
+								<p class="field-hint" style="margin: var(--space-2) 0 0;">Wajib pilih salah satu. Tiket juga otomatis tersimpan di web pada menu Tiket saya.</p>
+							</fieldset>
 							<p class="field-hint" data-sample-note aria-live="polite" style="margin: 0;"></p>
 						</div>
 

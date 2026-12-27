@@ -267,13 +267,12 @@
 				});
 			})
 			.then(function (res) {
-				if (res.status === 401 || res.status === 403) {
-					playTone(false);
-					setVerdict('rejected', 'SESI BERAKHIR ATAU DITOLAK', 'Silakan masuk kembali ke halaman staf untuk melanjutkan pemindaian (HTTP ' + res.status + ').', []);
-					return false;
-				}
 				if (!res.json || typeof res.json.verdict === 'undefined') {
 					playTone(false);
+					if (res.status === 401 || res.status === 403) {
+						setVerdict('rejected', 'SESI BERAKHIR ATAU DITOLAK', 'Silakan masuk kembali ke halaman staf untuk melanjutkan pemindaian (HTTP ' + res.status + ').', []);
+						return false;
+					}
 					setVerdict('rejected', 'KESALAHAN SISTEM', 'Respons layanan gate tidak dapat dibaca (HTTP ' + res.status + ').', []);
 					return false;
 				}

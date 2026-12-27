@@ -104,6 +104,27 @@
 					chLabel.classList.toggle('is-selected', chRadios[c].checked);
 				}
 			}
+
+			var delRadios = form.querySelectorAll('input[name="delivery_channel"]');
+			var phoneInput = form.querySelector('#buyer_phone');
+			var waLabel = form.querySelector('[data-wa-required-label]');
+			var isWa = false;
+			for (var d = 0; d < delRadios.length; d++) {
+				var dCard = delRadios[d].closest('.delivery-option');
+				if (dCard) {
+					dCard.classList.toggle('is-selected', delRadios[d].checked);
+				}
+				if (delRadios[d].checked && delRadios[d].value === 'WHATSAPP') {
+					isWa = true;
+				}
+			}
+			if (phoneInput && !phoneInput.disabled) {
+				phoneInput.required = isWa;
+			}
+			if (waLabel) {
+				waLabel.textContent = isWa ? '(wajib)' : '(opsional)';
+				waLabel.classList.toggle('is-required', isWa);
+			}
 		}
 
 		for (var i = 0; i < stepButtons.length; i++) {
@@ -135,6 +156,11 @@
 		var channelRadios = form.querySelectorAll('input[name="channel"]');
 		for (var m = 0; m < channelRadios.length; m++) {
 			channelRadios[m].addEventListener('change', syncSummary);
+		}
+
+		var deliveryRadios = form.querySelectorAll('input[name="delivery_channel"]');
+		for (var r = 0; r < deliveryRadios.length; r++) {
+			deliveryRadios[r].addEventListener('change', syncSummary);
 		}
 
 		if (sampleBtn) {

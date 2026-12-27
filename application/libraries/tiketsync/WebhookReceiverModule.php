@@ -431,6 +431,28 @@ class WebhookReceiverModule
 		// Step B: Call Gate /issue strictly OUTSIDE DB row locks.
 		$event = $this->coreModel->getEventById((int) $lockedOrder['event_id']);
 		$tierSnapshot = $this->coreModel->getTierById($tierId);
+		$deliveryChannel = strtoupper(trim((string) ($lockedOrder['delivery_channel'] ?? 'EMAIL')));
+		if ( ! in_array($deliveryChannel, array('EMAIL', 'WHATSAPP'), true))
+		{
+			$deliveryChannel = 'EMAIL';
+		}
+		// Derive stateless order access URL inside Core so Gate never holds ORDER_ACCESS_SECRET.
+		$orderAccessSecret = function_exists('tiketsync_config') ? (string) tiketsync_config('ORDER_ACCESS_SECRET', '') : '';
+		$baseAppUrl = '';
+		if (function_exists('tiketsync_config'))
+		{
+			$baseAppUrl = rtrim(trim((string) tiketsync_config('APP_BASE_URL', '')), '/');
+		}
+		if ($baseAppUrl === '' && function_exists('detect_base_url') && isset($_SERVER['HTTP_HOST']))
+		{
+			$baseAppUrl = rtrim(detect_base_url($_SERVER), '/');
+		}
+		$ticketUrl = '';
+		if ($baseAppUrl !== '' && $orderAccessSecret !== '' && ! empty($lockedOrder['access_salt']))
+		{
+			$accessToken = HmacSigner::deriveOrderAccessToken($orderCode, (string) $lockedOrder['access_salt'], $orderAccessSecret);
+			$ticketUrl = $baseAppUrl . '/order/' . rawurlencode($orderCode) . '?k=' . rawurlencode($accessToken);
+		}
 		$issuePayload = array(
 			'order_code' => $orderCode,
 			'qty' => (int) $lockedOrder['qty'],
@@ -440,6 +462,8 @@ class WebhookReceiverModule
 			'holder_name' => (string) $lockedOrder['buyer_name'],
 			'holder_email' => (string) $lockedOrder['buyer_email'],
 			'holder_phone' => (string) ($lockedOrder['buyer_phone'] ?? ''),
+			'delivery_channel' => $deliveryChannel,
+			'ticket_url' => $ticketUrl,
 			'correlation_id' => $corrId,
 		);
 

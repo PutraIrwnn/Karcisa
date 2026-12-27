@@ -7,28 +7,64 @@ $this->load->view('layouts/stage_pass', array(
 	'narrow' => true,
 	'renderContent' => function () use ($orders, $error, $lastCode, $lastEmail, $csrf_name, $csrf_hash): string {
 		$orderList = is_array($orders ?? null) ? $orders : array();
+		$paidCount = 0;
+		foreach ($orderList as $ordItem)
+		{
+			if ((string) ($ordItem['status'] ?? '') === 'PAID')
+			{
+				$paidCount++;
+			}
+		}
+
 		$statusMap = array(
-			'PAID' => array('label' => 'Lunas', 'cls' => 'status-valid', 'icon' => 'check'),
-			'HELD' => array('label' => 'Menunggu pembayaran', 'cls' => 'status-pending', 'icon' => 'clock'),
-			'PAID_PENDING_FULFILLMENT' => array('label' => 'Menerbitkan tiket', 'cls' => 'status-pending', 'icon' => 'refresh'),
-			'EXPIRED' => array('label' => 'Kedaluwarsa', 'cls' => 'status-neutral', 'icon' => 'clock'),
-			'CANCELLED' => array('label' => 'Dibatalkan', 'cls' => 'status-invalid', 'icon' => 'alert'),
-			'PAID_LATE_CONFLICT' => array('label' => 'Perlu tindak lanjut', 'cls' => 'status-invalid', 'icon' => 'alert'),
+			'PAID' => array('label' => 'Aktif', 'cls' => 'pass-badge-ok', 'kicker' => 'E-Ticket Aktif'),
+			'HELD' => array('label' => 'Menunggu bayar', 'cls' => 'pass-badge-wait', 'kicker' => 'Menunggu Pembayaran'),
+			'PAID_PENDING_FULFILLMENT' => array('label' => 'Diproses', 'cls' => 'pass-badge-wait', 'kicker' => 'Menerbitkan Tiket'),
+			'EXPIRED' => array('label' => 'Kedaluwarsa', 'cls' => 'pass-badge-muted', 'kicker' => 'Batas Waktu Habis'),
+			'CANCELLED' => array('label' => 'Dibatalkan', 'cls' => 'pass-badge-bad', 'kicker' => 'Pesanan Dibatalkan'),
+			'PAID_LATE_CONFLICT' => array('label' => 'Perlu tindak lanjut', 'cls' => 'pass-badge-bad', 'kicker' => 'Konflik Kuota'),
 		);
 
 		ob_start();
 		?>
-		<a class="back-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">
+		<a class="back-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>" data-page-wipe="Jelajahi acara">
 			<?php echo ts_icon('arrow-left', 16); ?>
 			<span>Kembali ke katalog</span>
 		</a>
 
-		<div class="page-head">
-			<h1 class="page-title">Tiket saya</h1>
-			<p class="page-lead">Semua e-tiket yang baru dipesan dari browser ini tersimpan otomatis selama 24 jam. Anda juga dapat mencari pesanan menggunakan kode pesanan dan email.</p>
+		<section class="wallet-hero" aria-label="Ringkasan tiket saya">
+			<div class="wallet-hero-beam" aria-hidden="true"></div>
+			<div class="wallet-hero-inner">
+				<div class="wallet-hero-copy">
+					<h1 class="wallet-title">Tiket saya</h1>
+					<p class="wallet-lead">Semua e-tiket yang baru dipesan dari browser ini tersimpan otomatis selama 30 hari. Tunjukkan QR dari tombol Buka E-Ticket QR di pintu masuk.</p>
+				</div>
+				<div class="wallet-stats">
+					<div class="wallet-stat">
+						<strong class="tabular"><?php echo count($orderList); ?></strong>
+						<span>Pesanan</span>
+					</div>
+					<div class="wallet-stat">
+						<strong class="tabular"><?php echo $paidCount; ?></strong>
+						<span>Aktif</span>
+					</div>
+				</div>
+			</div>
+		</section>
+
+		<div class="wallet-ticker" aria-hidden="true">
+			<div class="wallet-ticker-track">
+				<?php for ($copy = 0; $copy < 2; $copy++): ?>
+					<div class="wallet-ticker-group">
+						<span>Tunjukkan QR di pintu masuk</span><span class="wt-dot"></span>
+						<span>Satu tiket berlaku satu kali check-in</span><span class="wt-dot"></span>
+						<span>Simpan kode pesanan untuk akses lintas HP</span><span class="wt-dot"></span>
+					</div>
+				<?php endfor; ?>
+			</div>
 		</div>
 
-		<section class="stack" aria-label="Daftar tiket tersimpan">
+		<section class="stack" style="margin-top: var(--space-6);" aria-label="Daftar tiket tersimpan">
 			<?php if (count($orderList) === 0): ?>
 				<div class="empty-state" role="status">
 					<h2 class="section-title">Belum ada tiket tersimpan di browser ini</h2>
@@ -40,52 +76,54 @@ $this->load->view('layouts/stage_pass', array(
 						<?php
 						$oCode = (string) ($ord['order_code'] ?? '');
 						$oStatus = (string) ($ord['status'] ?? '');
-						$meta = isset($statusMap[$oStatus]) ? $statusMap[$oStatus] : array('label' => $oStatus, 'cls' => 'status-neutral', 'icon' => 'alert');
+						$isPaid = ($oStatus === 'PAID');
+						$meta = isset($statusMap[$oStatus]) ? $statusMap[$oStatus] : array('label' => $oStatus, 'cls' => 'pass-badge-muted', 'kicker' => 'Pesanan');
 						$oUrl = base_url('order/' . rawurlencode($oCode));
 						?>
-						<li class="my-ticket-card">
-							<div class="my-ticket-card-top">
-								<div>
-									<span class="mono my-ticket-code"><?php echo htmlspecialchars($oCode, ENT_QUOTES, 'UTF-8'); ?></span>
-									<h2 class="my-ticket-event"><?php echo htmlspecialchars((string) ($ord['event_title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></h2>
+						<li class="my-ticket-card live-pass">
+							<div class="live-pass-foil" aria-hidden="true"></div>
+							<div class="live-pass-top">
+								<div class="live-pass-info">
+									<span class="pass-kicker"><?php echo htmlspecialchars($meta['kicker'], ENT_QUOTES, 'UTF-8'); ?></span>
+									<h2 class="live-pass-title"><?php echo htmlspecialchars((string) ($ord['event_title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></h2>
+									<p class="live-pass-meta">
+										<?php echo htmlspecialchars((string) ($ord['tier_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> (<?php echo (int) ($ord['qty'] ?? 1); ?> tiket) &middot; <?php echo htmlspecialchars(ts_format_datetime_id((string) ($ord['event_date'] ?? '')), ENT_QUOTES, 'UTF-8'); ?>
+									</p>
+									<p class="live-pass-meta">
+										<?php echo htmlspecialchars((string) ($ord['event_venue'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> &middot; <span class="tabular"><?php echo htmlspecialchars(ts_format_idr((int) ($ord['total_amount_idr'] ?? 0)), ENT_QUOTES, 'UTF-8'); ?></span>
+									</p>
 								</div>
-								<span class="status-label <?php echo htmlspecialchars($meta['cls'], ENT_QUOTES, 'UTF-8'); ?>">
-									<?php echo ts_icon($meta['icon'], 16); ?>
-									<span><?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?></span>
-								</span>
+								<?php if ($isPaid): ?>
+									<div class="pass-qr-mini" aria-hidden="true">
+										<svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="#111318" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+											<rect x="3" y="3" width="7" height="7"/>
+											<rect x="14" y="3" width="7" height="7"/>
+											<rect x="3" y="14" width="7" height="7"/>
+											<path d="M14 14h3v3h-3zM18 18h3v3h-3zM14 20h2M20 14v2"/>
+										</svg>
+										<span class="pass-qr-scanline"></span>
+									</div>
+								<?php endif; ?>
 							</div>
 
-							<dl class="ticket-meta-grid">
-								<div>
-									<dt>Kategori dan jumlah</dt>
-									<dd><?php echo htmlspecialchars((string) ($ord['tier_name'] ?? ''), ENT_QUOTES, 'UTF-8'); ?> (<?php echo (int) ($ord['qty'] ?? 1); ?> tiket)</dd>
-								</div>
-								<div>
-									<dt>Jadwal</dt>
-									<dd><?php echo htmlspecialchars(ts_format_datetime_id((string) ($ord['event_date'] ?? '')), ENT_QUOTES, 'UTF-8'); ?></dd>
-								</div>
-								<div>
-									<dt>Lokasi</dt>
-									<dd><?php echo htmlspecialchars((string) ($ord['event_venue'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></dd>
-								</div>
-								<div>
-									<dt>Total</dt>
-									<dd class="tabular"><?php echo htmlspecialchars(ts_format_idr((int) ($ord['total_amount_idr'] ?? 0)), ENT_QUOTES, 'UTF-8'); ?></dd>
-								</div>
-							</dl>
+							<div class="live-pass-tear" aria-hidden="true"></div>
 
-							<div class="my-ticket-card-foot">
-								<a class="btn btn-primary" href="<?php echo htmlspecialchars($oUrl, ENT_QUOTES, 'UTF-8'); ?>">
-									<?php echo ts_icon($oStatus === 'PAID' ? 'qr' : 'ticket', 16); ?>
-									<span><?php echo $oStatus === 'PAID' ? 'Buka E-Ticket QR' : 'Lihat detail pesanan'; ?></span>
-								</a>
+							<div class="live-pass-bottom">
+								<span class="mono live-pass-code"><?php echo htmlspecialchars($oCode, ENT_QUOTES, 'UTF-8'); ?></span>
+								<div class="live-pass-actions">
+									<span class="pass-pill <?php echo htmlspecialchars($meta['cls'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars($meta['label'], ENT_QUOTES, 'UTF-8'); ?></span>
+									<a class="btn btn-primary live-pass-btn" href="<?php echo htmlspecialchars($oUrl, ENT_QUOTES, 'UTF-8'); ?>">
+										<?php echo ts_icon($isPaid ? 'qr' : 'ticket', 16); ?>
+										<span><?php echo $isPaid ? 'Buka E-Ticket QR' : 'Lihat detail pesanan'; ?></span>
+									</a>
+								</div>
 							</div>
 						</li>
 					<?php endforeach; ?>
 				</ul>
 			<?php endif; ?>
 
-			<section class="panel" aria-labelledby="heading-lookup">
+			<section class="panel lookup-card-live" aria-labelledby="heading-lookup">
 				<h2 id="heading-lookup" class="section-title">Cari pesanan dengan kode dan email</h2>
 				<p class="page-lead" style="margin-bottom: var(--space-4);">Gunakan formulir ini bila membuka e-tiket dari HP lain atau setelah membersihkan cookie browser.</p>
 

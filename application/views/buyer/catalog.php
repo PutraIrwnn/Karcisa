@@ -23,10 +23,9 @@ $this->load->view('layouts/stage_pass', array(
 		}
 		$totalEvents = count($events);
 		$totalSeats = 0;
-		$featured = null;
-		$featuredMinPrice = null;
+		$lineupEvents = array();
 
-		foreach ($events as $idx => $ev)
+		foreach ($events as $ev)
 		{
 			$evTiers = (isset($ev['tiers']) && is_array($ev['tiers'])) ? $ev['tiers'] : array();
 			$evMin = null;
@@ -39,57 +38,101 @@ $this->load->view('layouts/stage_pass', array(
 					$evMin = $p;
 				}
 			}
-			if ($idx === 0)
-			{
-				$featured = $ev;
-				$featuredMinPrice = $evMin;
-			}
+			$lineupEvents[] = array(
+				'event' => $ev,
+				'min_price' => $evMin,
+			);
 		}
+		$heroLineup = array_slice($lineupEvents, 0, 4);
 
 		$heroImg = base_url('assets/img/hero-concert.jpg');
 		ob_start();
 		?>
-		<section class="hero-stage" aria-label="Sorotan acara Karcisa">
-			<img class="hero-stage-media" src="<?php echo htmlspecialchars($heroImg, ENT_QUOTES, 'UTF-8'); ?>" alt="Suasana konser malam hari dengan lampu panggung dan penonton">
-			<div class="hero-stage-scrim" aria-hidden="true"></div>
+		<section class="hero-stage hero-stage-live" aria-label="Sorotan acara Karcisa">
+			<div class="hero-bg-layer" aria-hidden="true">
+				<img class="hero-stage-media" src="<?php echo htmlspecialchars($heroImg, ENT_QUOTES, 'UTF-8'); ?>" alt="Suasana konser malam hari dengan lampu panggung dan penonton" fetchpriority="high" decoding="async">
+				<div class="hero-beam hero-beam-1"></div>
+				<div class="hero-beam hero-beam-2"></div>
+				<div class="hero-stage-scrim"></div>
+			</div>
 			<div class="hero-stage-inner">
 				<div class="hero-stage-copy">
-					<h1 class="hero-stage-title">Temukan dan pesan tiket event kampus dalam hitungan detik</h1>
-					<p class="hero-stage-lead">Pilih acara favoritmu tanpa perlu daftar akun. Kuota tiket otomatis aman selama <?php echo $holdMinutes; ?> menit saat kamu membayar, lengkap dengan e-tiket kode QR unik siap pindai.</p>
+					<h1 class="hero-stage-title">Pesan tiket <span class="word-flip" aria-hidden="true"><span class="word-flip-inner"><span>konser</span><span>seminar</span><span>festival</span><span>workshop</span></span></span><span class="sr-only">event dan konser</span> kampus dalam hitungan detik</h1>
+					<p class="hero-stage-lead">Pilih acara favoritmu tanpa perlu daftar akun. Kuota tiket otomatis aman selama <?php echo $holdMinutes; ?> menit saat kamu membayar, lengkap dengan e-tiket kode QR unik siap di-scan di pintu masuk.</p>
 
-					<form class="hero-search-bar" action="#jadwal-acara" method="get" role="search">
-						<label class="sr-only" for="catalog-search">Cari acara, konser, atau lokasi</label>
-						<span class="hero-search-icon"><?php echo ts_icon('search', 18); ?></span>
-						<input id="catalog-search" class="hero-search-input" type="search" placeholder="Cari acara, musik, atau lokasi..." autocomplete="off">
-						<button type="submit" class="btn btn-primary hero-search-btn">Cari acara</button>
-					</form>
+					<div class="hero-search-wrap" id="hero-search-wrap">
+						<form class="hero-search-bar" id="catalog-search-form" action="#jadwal-acara" method="get" role="search">
+							<label class="sr-only" for="catalog-search">Cari acara, konser, atau lokasi</label>
+							<span class="hero-search-icon"><?php echo ts_icon('search', 18); ?></span>
+							<input id="catalog-search" class="hero-search-input" type="search" placeholder="Cari acara, musik, atau lokasi..." autocomplete="off" aria-autocomplete="list" aria-controls="catalog-search-dropdown" aria-expanded="false">
+							<button type="button" id="catalog-search-clear" class="hero-search-clear" aria-label="Hapus pencarian" hidden>&times;</button>
+							<button type="submit" class="btn btn-primary hero-search-btn">Cari acara</button>
+						</form>
+						<div id="catalog-search-dropdown" class="search-dropdown" role="listbox" aria-label="Hasil pencarian acara" hidden></div>
+					</div>
 				</div>
 
-				<?php if ($featured !== null): ?>
-					<?php
-					$featUrl = base_url('event/' . rawurlencode((string) $featured['slug']));
-					$featDate = ts_event_date_parts((string) $featured['event_date']);
-					?>
-					<a class="hero-spotlight" href="<?php echo htmlspecialchars($featUrl, ENT_QUOTES, 'UTF-8'); ?>">
-						<div class="hero-spotlight-date">
-							<span class="hero-spotlight-day"><?php echo htmlspecialchars($featDate['day'], ENT_QUOTES, 'UTF-8'); ?></span>
-							<span class="hero-spotlight-month"><?php echo htmlspecialchars($featDate['month'], ENT_QUOTES, 'UTF-8'); ?></span>
+				<?php if ( ! empty($heroLineup)): ?>
+					<div class="hero-lineup" id="hero-lineup" aria-label="Jadwal acara terdekat">
+						<div class="hero-lineup-head">
+							<span>Jadwal aktif kampus</span>
+							<span class="hero-lineup-count tabular"><?php echo $totalEvents; ?> acara</span>
 						</div>
-						<div class="hero-spotlight-body">
-							<span class="hero-spotlight-meta">Acara terdekat</span>
-							<span class="hero-spotlight-title"><?php echo htmlspecialchars((string) $featured['title'], ENT_QUOTES, 'UTF-8'); ?></span>
-							<span class="hero-spotlight-sub">
-								<?php echo htmlspecialchars((string) $featured['venue'], ENT_QUOTES, 'UTF-8'); ?>
-								<?php if ($featuredMinPrice !== null): ?>
-									&middot; Mulai <?php echo htmlspecialchars(ts_format_idr($featuredMinPrice), ENT_QUOTES, 'UTF-8'); ?>
-								<?php endif; ?>
-							</span>
+						<div class="hero-lineup-list">
+							<?php foreach ($heroLineup as $lIdx => $lItem): ?>
+								<?php
+								$evRow = $lItem['event'];
+								$lUrl = base_url('event/' . rawurlencode((string) $evRow['slug']));
+								$lDate = ts_event_date_parts((string) $evRow['event_date']);
+								$lMin = $lItem['min_price'];
+								?>
+								<a class="hero-lineup-card<?php echo $lIdx === 0 ? ' is-active' : ''; ?>" href="<?php echo htmlspecialchars($lUrl, ENT_QUOTES, 'UTF-8'); ?>">
+									<div class="hero-lineup-date">
+										<span class="hero-lineup-day"><?php echo htmlspecialchars($lDate['day'], ENT_QUOTES, 'UTF-8'); ?></span>
+										<span class="hero-lineup-month"><?php echo htmlspecialchars($lDate['month'], ENT_QUOTES, 'UTF-8'); ?></span>
+									</div>
+									<div class="hero-lineup-body">
+										<span class="hero-lineup-title"><?php echo htmlspecialchars((string) $evRow['title'], ENT_QUOTES, 'UTF-8'); ?></span>
+										<span class="hero-lineup-sub">
+											<?php echo htmlspecialchars((string) $evRow['venue'], ENT_QUOTES, 'UTF-8'); ?>
+											<?php if ( ! empty($evRow['organizer_name'])): ?>
+												&middot; <?php echo htmlspecialchars((string) $evRow['organizer_name'], ENT_QUOTES, 'UTF-8'); ?>
+											<?php endif; ?>
+										</span>
+									</div>
+									<?php if ($lMin !== null): ?>
+										<span class="hero-lineup-price tabular"><?php echo htmlspecialchars(ts_format_idr($lMin), ENT_QUOTES, 'UTF-8'); ?></span>
+									<?php endif; ?>
+								</a>
+							<?php endforeach; ?>
 						</div>
-						<span class="hero-spotlight-arrow" aria-hidden="true"><?php echo ts_icon('arrow-right', 18); ?></span>
-					</a>
+					</div>
 				<?php endif; ?>
 			</div>
 		</section>
+
+		<?php if ( ! empty($lineupEvents)): ?>
+			<div class="marquee-shell" aria-label="Jadwal acara berjalan">
+				<div class="marquee-track">
+					<?php for ($copy = 0; $copy < 2; $copy++): ?>
+						<div class="marquee-group"<?php echo $copy === 1 ? ' aria-hidden="true"' : ''; ?>>
+							<?php foreach ($lineupEvents as $mItem): ?>
+								<?php
+								$mEv = $mItem['event'];
+								$mUrl = base_url('event/' . rawurlencode((string) $mEv['slug']));
+								$mDate = ts_event_date_parts((string) $mEv['event_date']);
+								?>
+								<a class="marquee-item" href="<?php echo htmlspecialchars($mUrl, ENT_QUOTES, 'UTF-8'); ?>"<?php echo $copy === 1 ? ' tabindex="-1"' : ''; ?>>
+									<span><?php echo htmlspecialchars(strtoupper((string) $mEv['title']), ENT_QUOTES, 'UTF-8'); ?></span>
+									<span class="marquee-meta"><?php echo htmlspecialchars($mDate['day'] . ' ' . $mDate['month'] . ' · ' . strtoupper((string) $mEv['venue']), ENT_QUOTES, 'UTF-8'); ?></span>
+								</a>
+								<span class="marquee-sep" aria-hidden="true"></span>
+							<?php endforeach; ?>
+						</div>
+					<?php endfor; ?>
+				</div>
+			</div>
+		<?php endif; ?>
 
 		<section id="jadwal-acara" class="catalog-section" aria-labelledby="catalog-heading">
 			<?php if ($primarySaved !== null): ?>
@@ -103,7 +146,7 @@ $this->load->view('layouts/stage_pass', array(
 					<div class="my-ticket-banner-copy">
 						<span class="status-label <?php echo $savedIsPaid ? 'status-valid' : 'status-pending'; ?>">
 							<?php echo ts_icon($savedIsPaid ? 'check' : 'clock', 16); ?>
-							<span><?php echo $savedIsPaid ? 'Tiket siap dipindai' : 'Pesanan tersimpan'; ?></span>
+							<span><?php echo $savedIsPaid ? 'Tiket aktif' : 'Pesanan tersimpan'; ?></span>
 						</span>
 						<div>
 							<strong class="my-ticket-banner-title"><?php echo htmlspecialchars((string) ($primarySaved['event_title'] ?? ''), ENT_QUOTES, 'UTF-8'); ?></strong>
@@ -142,6 +185,11 @@ $this->load->view('layouts/stage_pass', array(
 					<button type="button" class="filter-chip" data-filter-category="seminar" aria-pressed="false">Seminar dan tech</button>
 					<button type="button" class="filter-chip" data-filter-category="seni" aria-pressed="false">Seni dan indie</button>
 					<button type="button" class="filter-chip" data-filter-category="workshop" aria-pressed="false">Workshop</button>
+				</div>
+
+				<div id="catalog-search-feedback" class="search-feedback" role="status" aria-live="polite" hidden>
+					<span id="catalog-search-feedback-text"></span>
+					<button type="button" id="catalog-search-reset-inline" class="btn btn-secondary" style="min-height: 36px; padding-inline: 12px;">Reset pencarian</button>
 				</div>
 			<?php endif; ?>
 
@@ -204,10 +252,17 @@ $this->load->view('layouts/stage_pass', array(
 						<li
 							class="event-card"
 							data-category="<?php echo htmlspecialchars($category['key'], ENT_QUOTES, 'UTF-8'); ?>"
+							data-category-label="<?php echo htmlspecialchars($category['label'], ENT_QUOTES, 'UTF-8'); ?>"
+							data-title="<?php echo htmlspecialchars((string) $ev['title'], ENT_QUOTES, 'UTF-8'); ?>"
+							data-venue="<?php echo htmlspecialchars((string) $ev['venue'], ENT_QUOTES, 'UTF-8'); ?>"
+							data-date="<?php echo htmlspecialchars($dateParts['day'] . ' ' . $dateParts['month'] . ' ' . $dateParts['year'], ENT_QUOTES, 'UTF-8'); ?>"
+							data-price="<?php echo htmlspecialchars($minPrice !== null ? ts_format_idr($minPrice) : '', ENT_QUOTES, 'UTF-8'); ?>"
+							data-img="<?php echo htmlspecialchars($posterUrl, ENT_QUOTES, 'UTF-8'); ?>"
+							data-url="<?php echo htmlspecialchars($eventUrl, ENT_QUOTES, 'UTF-8'); ?>"
 							data-search="<?php echo htmlspecialchars($searchBlob, ENT_QUOTES, 'UTF-8'); ?>"
 						>
 							<a class="event-poster-wrap" href="<?php echo htmlspecialchars($eventUrl, ENT_QUOTES, 'UTF-8'); ?>" tabindex="-1" aria-hidden="true">
-								<img class="event-poster-img" src="<?php echo htmlspecialchars($posterUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="">
+								<img class="event-poster-img" src="<?php echo htmlspecialchars($posterUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" loading="lazy" decoding="async">
 								<span class="event-poster-scrim"></span>
 								<span class="poster-date-badge">
 									<span class="poster-date-day"><?php echo htmlspecialchars($dateParts['day'], ENT_QUOTES, 'UTF-8'); ?></span>
@@ -297,7 +352,15 @@ $this->load->view('layouts/stage_pass', array(
 			<?php endif; ?>
 		</section>
 
-		<section id="cara-pesan" class="flow-band" aria-labelledby="flow-heading">
+		<section id="cara-pesan" class="flow-band flow-band-live" aria-labelledby="flow-heading">
+			<div class="flow-marquee" aria-hidden="true">
+				<div class="flow-marquee-track">
+					<span class="flow-marquee-text">PESAN · BAYAR · QR UNIK · CHECK-IN · TANPA ANTRE ·</span>
+					<span class="flow-marquee-text">PESAN · BAYAR · QR UNIK · CHECK-IN · TANPA ANTRE ·</span>
+					<span class="flow-marquee-text">PESAN · BAYAR · QR UNIK · CHECK-IN · TANPA ANTRE ·</span>
+					<span class="flow-marquee-text">PESAN · BAYAR · QR UNIK · CHECK-IN · TANPA ANTRE ·</span>
+				</div>
+			</div>
 			<div class="flow-band-head">
 				<div>
 					<h2 id="flow-heading" class="flow-band-title">Cara pesan tiket di Karcisa</h2>
@@ -336,6 +399,7 @@ $this->load->view('layouts/stage_pass', array(
 				</li>
 			</ol>
 		</section>
+		<div id="catalog-toast" class="karcisa-toast" role="alert" aria-live="assertive"></div>
 		<?php
 		return (string) ob_get_clean();
 	},

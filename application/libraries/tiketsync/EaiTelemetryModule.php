@@ -29,6 +29,7 @@ class EaiTelemetryModule
 		'qr_payload',
 		'access_token',
 		'access_salt',
+		'ticket_url',
 		'charge_id',
 		'signature',
 		'x-service-signature',

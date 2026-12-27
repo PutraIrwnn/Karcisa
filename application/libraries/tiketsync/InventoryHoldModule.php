@@ -114,12 +114,17 @@ class InventoryHoldModule
 		$buyerName = trim((string) ($buyer['name'] ?? ''));
 		$buyerEmail = trim((string) ($buyer['email'] ?? ''));
 		$buyerPhone = trim((string) ($buyer['phone'] ?? ''));
+		$deliveryChannel = strtoupper(trim((string) ($buyer['delivery_channel'] ?? 'EMAIL')));
 		$channel = strtoupper(trim((string) ($buyer['channel'] ?? 'QRIS')));
 		if ( ! in_array($channel, self::ALLOWED_CHANNELS, true))
 		{
 			$channel = 'QRIS';
 		}
 
+		if ( ! in_array($deliveryChannel, array('EMAIL', 'WHATSAPP'), true))
+		{
+			return $this->fail(422, 'invalid_delivery_channel');
+		}
 		if ($buyerName === '' || strlen($buyerName) > 120)
 		{
 			return $this->fail(422, 'invalid_buyer_name');
@@ -129,6 +134,11 @@ class InventoryHoldModule
 			return $this->fail(422, 'invalid_buyer_email');
 		}
 		if (strlen($buyerPhone) > 32)
+		{
+			return $this->fail(422, 'invalid_buyer_phone');
+		}
+		$phoneDigits = preg_replace('/\D+/', '', $buyerPhone);
+		if ($deliveryChannel === 'WHATSAPP' && (strlen((string) $phoneDigits) < 9 || strlen((string) $phoneDigits) > 15))
 		{
 			return $this->fail(422, 'invalid_buyer_phone');
 		}
@@ -208,6 +218,7 @@ class InventoryHoldModule
 						'buyer_name' => $buyerName,
 						'buyer_email' => $buyerEmail,
 						'buyer_phone' => $buyerPhone !== '' ? $buyerPhone : null,
+						'delivery_channel' => $deliveryChannel,
 						'payment_charge_id' => null,
 						'issued_ticket_count' => 0,
 						'status' => 'HELD',

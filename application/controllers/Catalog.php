@@ -129,6 +129,7 @@ class Catalog extends MY_Controller
 			'name' => (string) $this->input->post('buyer_name', true),
 			'email' => (string) $this->input->post('buyer_email', true),
 			'phone' => (string) $this->input->post('buyer_phone', true),
+			'delivery_channel' => (string) ($this->input->post('delivery_channel', true) ?: 'EMAIL'),
 			'channel' => (string) ($this->input->post('channel', true) ?: 'QRIS'),
 		);
 
@@ -253,6 +254,10 @@ class Catalog extends MY_Controller
 				return 'Nama lengkap pembeli wajib diisi.';
 			case 'invalid_buyer_email':
 				return 'Alamat email pembeli tidak valid.';
+			case 'invalid_buyer_phone':
+				return 'Nomor WhatsApp wajib diisi (9 sampai 15 digit) saat memilih pengiriman lewat WhatsApp.';
+			case 'invalid_delivery_channel':
+				return 'Pilih kanal pengiriman e-tiket antara Email atau WhatsApp.';
 			case 'insufficient_quota':
 				return 'Sisa kuota tidak mencukupi untuk jumlah yang dipilih. Silakan kurangi jumlah atau pilih tier lain.';
 			case 'tier_not_found':

@@ -231,11 +231,35 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 	<?php endforeach; ?>
 </head>
 <body>
+	<?php $kMarkUrl = base_url('assets/img/karcisa-mark.svg'); ?>
+	<?php if ($activeNavKey === 'catalog'): ?>
+		<div id="karcisa-intro" class="karcisa-intro" role="presentation" aria-hidden="true">
+			<div class="k-wall" aria-hidden="true"></div>
+			<div class="karcisa-intro-core k-wall-core">
+				<div class="karcisa-intro-brand">
+					<img class="karcisa-intro-mark" src="<?php echo htmlspecialchars($kMarkUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="44" height="44">
+					<span class="karcisa-intro-word">Karcisa</span>
+				</div>
+				<div class="karcisa-intro-line"></div>
+				<span class="karcisa-intro-sub">Tiket Event &amp; Konser</span>
+			</div>
+			<button type="button" id="karcisa-intro-skip" class="karcisa-intro-skip">Lewati</button>
+		</div>
+	<?php endif; ?>
+
+	<div id="page-wipe" class="page-wipe" aria-hidden="true">
+		<div class="k-wall" aria-hidden="true"></div>
+		<div class="page-wipe-inner k-wall-core">
+			<img src="<?php echo htmlspecialchars($kMarkUrl, ENT_QUOTES, 'UTF-8'); ?>" alt="" width="32" height="32">
+			<span id="page-wipe-label">Karcisa</span>
+		</div>
+	</div>
+
 	<a class="skip-link" href="#main-content">Lewati ke konten utama</a>
 
 	<header class="site-header">
 		<div class="container<?php echo $isNarrow ? ' container-narrow' : ''; ?> header-inner">
-			<a class="brand-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">
+			<a class="brand-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey !== 'catalog' ? ' data-page-wipe="Jelajahi acara"' : ''; ?>>
 				<img class="brand-logo-mark" src="<?php echo htmlspecialchars(base_url('assets/img/karcisa-mark.svg'), ENT_QUOTES, 'UTF-8'); ?>" alt="" width="30" height="30">
 				<span class="brand-wordmark"><?php echo htmlspecialchars($brandLabel, ENT_QUOTES, 'UTF-8'); ?></span>
 			</a>
@@ -244,9 +268,9 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 				<?php if ($subtitleText !== ''): ?>
 					<span class="brand-subtitle"><?php echo htmlspecialchars($subtitleText, ENT_QUOTES, 'UTF-8'); ?></span>
 				<?php endif; ?>
-				<a class="nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'catalog' ? ' aria-current="page"' : ''; ?>>Jelajahi acara</a>
+				<a class="nav-link" href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'catalog' ? ' aria-current="page"' : ' data-page-wipe="Jelajahi acara"'; ?>>Jelajahi acara</a>
 				<a class="nav-link nav-link-hide-sm" href="<?php echo htmlspecialchars(base_url('#cara-pesan'), ENT_QUOTES, 'UTF-8'); ?>">Cara pesan</a>
-				<a class="nav-link nav-link-tickets" href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'my_tickets' ? ' aria-current="page"' : ''; ?>>
+				<a class="nav-link nav-link-tickets" href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey === 'my_tickets' ? ' aria-current="page"' : ' data-page-wipe="Tiket saya"'; ?>>
 					<?php echo ts_icon('ticket', 16); ?>
 					<span>Tiket saya</span>
 					<?php if ($cookieOrderCount > 0): ?>
@@ -283,8 +307,8 @@ if (isset($_COOKIE) && is_array($_COOKIE))
 				<span>Platform pemesanan tiket acara dan konser</span>
 			</div>
 			<div class="footer-links">
-				<a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>">Jelajahi acara</a>
-				<a href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>">Tiket saya</a>
+				<a href="<?php echo htmlspecialchars(base_url(), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey !== 'catalog' ? ' data-page-wipe="Jelajahi acara"' : ''; ?>>Jelajahi acara</a>
+				<a href="<?php echo htmlspecialchars(base_url('tiket-saya'), ENT_QUOTES, 'UTF-8'); ?>"<?php echo $activeNavKey !== 'my_tickets' ? ' data-page-wipe="Tiket saya"' : ''; ?>>Tiket saya</a>
 				<a href="<?php echo htmlspecialchars(base_url('#cara-pesan'), ENT_QUOTES, 'UTF-8'); ?>">Cara pesan</a>
 			</div>
 		</div>

@@ -573,6 +573,62 @@ $isoRecRes = $webhookReceiver->applyReconciledPaidCharge($isoRecOrder, array(
 ts_assert($isoRecRes['ok'] === true && $isoRecRes['http_status'] === 200, 'applyReconciledPaidCharge normalizes ISO 8601 paid_at under STRICT_ALL_TABLES');
 ts_assert_eq('2026-12-25 16:20:30', $coreModel->getOrderByCode((string) $isoRecOrder['order_code'])['paid_at'] ?? '', 'Reconciled ISO 8601 paid_at stores 2026-12-25 16:20:30');
 
+// Mandatory delivery_channel validation, phone normalization, and selective outbox queuing
+$waMissingPhone = $holdModule->createHoldOrder(1, 1, 1, array(
+	'name' => 'WA Tanpa Nomor',
+	'email' => 'wanophone@campus.ac.id',
+	'phone' => '',
+	'delivery_channel' => 'WHATSAPP',
+	'channel' => 'QRIS',
+), 'corr-del-wa-fail');
+ts_assert($waMissingPhone['ok'] === false && (int) $waMissingPhone['http_status'] === 422 && $waMissingPhone['error'] === 'invalid_buyer_phone', 'WHATSAPP delivery without phone is rejected with 422 invalid_buyer_phone');
+
+$waValidOrder = $holdModule->createHoldOrder(1, 1, 1, array(
+	'name' => 'WA Buyer Valid',
+	'email' => 'wavalid@campus.ac.id',
+	'phone' => '0812-3456-7890',
+	'delivery_channel' => 'WHATSAPP',
+	'channel' => 'QRIS',
+), 'corr-del-wa-ok');
+ts_assert($waValidOrder['ok'] === true && ($waValidOrder['order']['delivery_channel'] ?? '') === 'WHATSAPP', 'WHATSAPP delivery order persists delivery_channel=WHATSAPP');
+ts_assert_eq('6281234567890', WhatsAppWebhookAdapter::normalizePhone('0812-3456-7890'), 'WhatsAppWebhookAdapter normalizes 0812-3456-7890 to 6281234567890');
+ts_assert_eq('6281234567890', WhatsAppWebhookAdapter::normalizePhone('+62 812 3456 7890'), 'WhatsAppWebhookAdapter normalizes +62 812 3456 7890 to 6281234567890');
+
+$selectiveSigner = new TicketSignerModule($gateModel, $qrSecret, array('smtp_enabled' => true, 'wa_enabled' => true));
+$selectiveSigner->issueTicketsForOrder(array(
+	'order_code' => 'ORD-SEL-EMAIL-01',
+	'qty' => 1,
+	'event_ref' => 'soundwave-campus-fest-2027',
+	'event_title_snapshot' => 'Soundwave',
+	'tier_name_snapshot' => 'Regular',
+	'holder_name' => 'Email Only',
+	'holder_email' => 'emailonly@campus.ac.id',
+	'holder_phone' => '081299990000',
+	'delivery_channel' => 'EMAIL',
+), 'corr-sel-email');
+$emailChRows = array();
+$resSelEm = $mysqli->query("SELECT channel FROM gate_outbox_messages WHERE order_code = 'ORD-SEL-EMAIL-01' ORDER BY channel ASC");
+while ($r = $resSelEm->fetch_assoc()) { $emailChRows[] = $r['channel']; }
+$resSelEm->free();
+ts_assert_eq(array('IN_APP_MAILBOX', 'SMTP_EMAIL'), $emailChRows, 'delivery_channel=EMAIL queues IN_APP_MAILBOX + SMTP_EMAIL only');
+
+$selectiveSigner->issueTicketsForOrder(array(
+	'order_code' => 'ORD-SEL-WA-01',
+	'qty' => 1,
+	'event_ref' => 'soundwave-campus-fest-2027',
+	'event_title_snapshot' => 'Soundwave',
+	'tier_name_snapshot' => 'Regular',
+	'holder_name' => 'WA Only',
+	'holder_email' => 'waonly@campus.ac.id',
+	'holder_phone' => '081299990001',
+	'delivery_channel' => 'WHATSAPP',
+), 'corr-sel-wa');
+$waChRows = array();
+$resSelWa = $mysqli->query("SELECT channel FROM gate_outbox_messages WHERE order_code = 'ORD-SEL-WA-01' ORDER BY channel ASC");
+while ($r = $resSelWa->fetch_assoc()) { $waChRows[] = $r['channel']; }
+$resSelWa->free();
+ts_assert_eq(array('IN_APP_MAILBOX', 'WA_WEBHOOK'), $waChRows, 'delivery_channel=WHATSAPP queues IN_APP_MAILBOX + WA_WEBHOOK only');
+
 // =====================================================================
 // 10. Real CI3 HTTP smoke test for /api/webhooks/syncpay, /api/internal/*, /gate/api/v1/*, /gate/scanner
 // =====================================================================

@@ -407,9 +407,9 @@ class Core_model extends TiketSync_Core_model_base
 		$mysqli = $this->getMysqli();
 		$sql = 'INSERT INTO `core_orders` '
 			. '(`order_code`, `access_salt`, `correlation_id`, `event_id`, `tier_id`, `qty`, '
-			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, '
+			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, `delivery_channel`, '
 			. '`payment_charge_id`, `issued_ticket_count`, `status`, `hold_expires_at`, `paid_at`) '
-			. 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+			. 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
 		$stmt = $mysqli->prepare($sql);
 		if ($stmt === false)
 		{
@@ -427,6 +427,11 @@ class Core_model extends TiketSync_Core_model_base
 		$buyerName = (string) $data['buyer_name'];
 		$buyerEmail = (string) $data['buyer_email'];
 		$buyerPhone = isset($data['buyer_phone']) && $data['buyer_phone'] !== '' ? (string) $data['buyer_phone'] : null;
+		$deliveryChannel = strtoupper(trim((string) ($data['delivery_channel'] ?? 'EMAIL')));
+		if ( ! in_array($deliveryChannel, array('EMAIL', 'WHATSAPP'), true))
+		{
+			$deliveryChannel = 'EMAIL';
+		}
 		$paymentChargeId = isset($data['payment_charge_id']) && $data['payment_charge_id'] !== '' ? (string) $data['payment_charge_id'] : null;
 		$issuedTicketCount = (int) ($data['issued_ticket_count'] ?? 0);
 		$status = (string) ($data['status'] ?? 'HELD');
@@ -434,7 +439,7 @@ class Core_model extends TiketSync_Core_model_base
 		$paidAt = isset($data['paid_at']) && $data['paid_at'] !== '' ? (string) $data['paid_at'] : null;
 
 		$stmt->bind_param(
-			'sssiiiiissssisss',
+			'sssiiiiisssssisss',
 			$orderCode,
 			$accessSalt,
 			$correlationId,
@@ -446,6 +451,7 @@ class Core_model extends TiketSync_Core_model_base
 			$buyerName,
 			$buyerEmail,
 			$buyerPhone,
+			$deliveryChannel,
 			$paymentChargeId,
 			$issuedTicketCount,
 			$status,
@@ -544,7 +550,7 @@ class Core_model extends TiketSync_Core_model_base
 	{
 		$mysqli = $this->getMysqli();
 		$sql = 'SELECT o.`id`, o.`order_code`, o.`access_salt`, o.`correlation_id`, o.`event_id`, o.`tier_id`, o.`qty`, '
-			. 'o.`unit_price_idr`, o.`total_amount_idr`, o.`buyer_name`, o.`buyer_email`, o.`buyer_phone`, '
+			. 'o.`unit_price_idr`, o.`total_amount_idr`, o.`buyer_name`, o.`buyer_email`, o.`buyer_phone`, o.`delivery_channel`, '
 			. 'o.`payment_charge_id`, o.`issued_ticket_count`, o.`status`, o.`hold_expires_at`, o.`paid_at`, '
 			. 'o.`created_at`, o.`updated_at`, '
 			. 'e.`slug` AS `event_slug`, e.`title` AS `event_title`, e.`venue` AS `event_venue`, e.`event_date` AS `event_date`, '
@@ -579,6 +585,7 @@ class Core_model extends TiketSync_Core_model_base
 		$buyerName = '';
 		$buyerEmail = '';
 		$buyerPhone = null;
+		$deliveryChannel = 'EMAIL';
 		$chargeId = null;
 		$issuedCount = 0;
 		$status = '';
@@ -605,6 +612,7 @@ class Core_model extends TiketSync_Core_model_base
 			$buyerName,
 			$buyerEmail,
 			$buyerPhone,
+			$deliveryChannel,
 			$chargeId,
 			$issuedCount,
 			$status,
@@ -635,6 +643,7 @@ class Core_model extends TiketSync_Core_model_base
 				'buyer_name' => (string) $buyerName,
 				'buyer_email' => (string) $buyerEmail,
 				'buyer_phone' => $buyerPhone !== null ? (string) $buyerPhone : null,
+				'delivery_channel' => (string) ($deliveryChannel ?: 'EMAIL'),
 				'payment_charge_id' => $chargeId !== null ? (string) $chargeId : null,
 				'issued_ticket_count' => (int) $issuedCount,
 				'status' => (string) $status,
@@ -1805,7 +1814,7 @@ class Core_model extends TiketSync_Core_model_base
 	private function orderSelectSql(string $suffix): string
 	{
 		return 'SELECT `id`, `order_code`, `access_salt`, `correlation_id`, `event_id`, `tier_id`, `qty`, '
-			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, '
+			. '`unit_price_idr`, `total_amount_idr`, `buyer_name`, `buyer_email`, `buyer_phone`, `delivery_channel`, '
 			. '`payment_charge_id`, `issued_ticket_count`, `status`, `hold_expires_at`, `paid_at`, '
 			. '`created_at`, `updated_at` '
 			. 'FROM `core_orders` ' . $suffix;
@@ -1952,6 +1961,7 @@ class Core_model extends TiketSync_Core_model_base
 		$buyerName = '';
 		$buyerEmail = '';
 		$buyerPhone = null;
+		$deliveryChannel = 'EMAIL';
 		$chargeId = null;
 		$issuedCount = 0;
 		$status = '';
@@ -1973,6 +1983,7 @@ class Core_model extends TiketSync_Core_model_base
 			$buyerName,
 			$buyerEmail,
 			$buyerPhone,
+			$deliveryChannel,
 			$chargeId,
 			$issuedCount,
 			$status,
@@ -1998,6 +2009,7 @@ class Core_model extends TiketSync_Core_model_base
 				'buyer_name' => (string) $buyerName,
 				'buyer_email' => (string) $buyerEmail,
 				'buyer_phone' => $buyerPhone !== null ? (string) $buyerPhone : null,
+				'delivery_channel' => (string) ($deliveryChannel ?: 'EMAIL'),
 				'payment_charge_id' => $chargeId !== null ? (string) $chargeId : null,
 				'issued_ticket_count' => (int) $issuedCount,
 				'status' => (string) $status,

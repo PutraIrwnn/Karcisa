@@ -148,6 +148,8 @@ class TicketSignerModule
 		$holderName = trim((string) ($orderPayload['holder_name'] ?? ($orderPayload['buyer_name'] ?? '')));
 		$holderEmail = trim((string) ($orderPayload['holder_email'] ?? ($orderPayload['buyer_email'] ?? '')));
 		$holderPhone = trim((string) ($orderPayload['holder_phone'] ?? ($orderPayload['buyer_phone'] ?? '')));
+		$deliveryChannel = strtoupper(trim((string) ($orderPayload['delivery_channel'] ?? '')));
+		$ticketUrl = trim((string) ($orderPayload['ticket_url'] ?? ''));
 
 		if ($orderCode === '' || preg_match('/^[A-Za-z0-9_-]{1,64}$/', $orderCode) !== 1)
 		{
@@ -224,8 +226,13 @@ class TicketSignerModule
 				'holder_name' => $holderName,
 				'qty' => count($tickets),
 				'ticket_public_ids' => $publicIds,
+				'delivery_channel' => in_array($deliveryChannel, array('EMAIL', 'WHATSAPP'), true) ? $deliveryChannel : 'ALL',
 				'issued_at' => $nowSql,
 			);
+			if ($ticketUrl !== '' && preg_match('#^https?://#i', $ticketUrl) === 1)
+			{
+				$metadata['ticket_url'] = $ticketUrl;
+			}
 			$payloadJson = json_encode($metadata, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 			if ($payloadJson === false)
 			{
@@ -234,7 +241,7 @@ class TicketSignerModule
 
 			$subject = 'E-Tiket ' . substr($eventTitle, 0, 120) . ' (' . $orderCode . ')';
 
-			// 1. Always-on In-App Mailbox (marked SENT synchronously)
+			// 1. Always-on In-App Mailbox (marked SENT synchronously — auto-saved in web)
 			$this->insertOutboxIgnoreDup($model, array(
 				'order_code' => $orderCode,
 				'channel' => 'IN_APP_MAILBOX',
@@ -249,8 +256,11 @@ class TicketSignerModule
 				'sent_at' => $nowSql,
 			));
 
-			// 2. Optional SMTP Email (queued PENDING when SMTP_HOST configured)
-			if ($this->smtpEnabled && $holderEmail !== '')
+			$wantSmtp = ($deliveryChannel === '' || $deliveryChannel === 'EMAIL');
+			$wantWa = ($deliveryChannel === '' || $deliveryChannel === 'WHATSAPP');
+
+			// 2. Optional SMTP Email (queued PENDING when chosen & SMTP_HOST configured)
+			if ($wantSmtp && $this->smtpEnabled && $holderEmail !== '')
 			{
 				$this->insertOutboxIgnoreDup($model, array(
 					'order_code' => $orderCode,
@@ -267,8 +277,8 @@ class TicketSignerModule
 				));
 			}
 
-			// 3. Optional WhatsApp Webhook (queued PENDING when WA_WEBHOOK_URL configured & phone present)
-			if ($this->waEnabled && $holderPhone !== '')
+			// 3. Optional WhatsApp Webhook (queued PENDING when chosen & WA_WEBHOOK_URL configured & phone present)
+			if ($wantWa && $this->waEnabled && $holderPhone !== '')
 			{
 				$this->insertOutboxIgnoreDup($model, array(
 					'order_code' => $orderCode,

@@ -37,6 +37,24 @@ class WhatsAppWebhookAdapter implements NotificationChannelSeam
 		return 'WA_WEBHOOK';
 	}
 
+	public static function normalizePhone(string $raw): string
+	{
+		$digits = (string) preg_replace('/\D+/', '', $raw);
+		if ($digits === '')
+		{
+			return '';
+		}
+		if (strpos($digits, '0') === 0)
+		{
+			return '62' . substr($digits, 1);
+		}
+		if (strpos($digits, '8') === 0)
+		{
+			return '62' . $digits;
+		}
+		return $digits;
+	}
+
 	/**
 	 * @return array{ok:bool,http_status:int,error:?string}
 	 */
@@ -69,14 +87,24 @@ class WhatsAppWebhookAdapter implements NotificationChannelSeam
 			: (function_exists('detect_base_url') && isset($_SERVER['HTTP_HOST']) ? rtrim(detect_base_url($_SERVER), '/') : 'http://localhost');
 
 		$ticketUrl = $baseUrl . '/tiket-saya';
-		if (isset($context['access_token']) && is_string($context['access_token']) && $context['access_token'] !== '')
+		if (isset($meta['ticket_url']) && is_string($meta['ticket_url']) && preg_match('#^https?://#i', $meta['ticket_url']) === 1)
+		{
+			$ticketUrl = $meta['ticket_url'];
+		}
+		elseif (isset($context['access_token']) && is_string($context['access_token']) && $context['access_token'] !== '')
 		{
 			$ticketUrl = $baseUrl . '/order/' . rawurlencode($orderCode) . '?k=' . rawurlencode($context['access_token']);
 		}
 
+		$normalizedTo = self::normalizePhone((string) ($outboxRow['recipient'] ?? ''));
+		if ($normalizedTo === '')
+		{
+			return array('ok' => false, 'http_status' => 422, 'error' => 'invalid_recipient_phone');
+		}
+
 		$payload = array(
-			'to' => (string) ($outboxRow['recipient'] ?? ''),
-			'message' => 'Karcisa: ' . $qty . ' tiket untuk ' . $eventTitle . ' (' . $orderCode . ') telah terbit. Buka e-tiket Anda melalui tautan atau halaman Tiket saya menggunakan kode pesanan dan email.',
+			'to' => $normalizedTo,
+			'message' => 'Karcisa: ' . $qty . ' tiket untuk ' . $eventTitle . ' (' . $orderCode . ') telah terbit. Buka e-tiket Anda melalui tautan berikut atau halaman Tiket saya: ' . $ticketUrl,
 			'order_code' => $orderCode,
 			'ticket_url' => $ticketUrl,
 			'correlation_id' => (string) ($outboxRow['correlation_id'] ?? ''),
